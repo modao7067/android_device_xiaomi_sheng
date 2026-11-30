@@ -6,12 +6,22 @@ android_app {
     platform_apis: true,
     privileged: true,
     product_specific: true,
-    required: ["init.sheng-keyboard-presence.rc"],
+    required: [
+        "init.sheng-keyboard-presence.rc",
+        "privapp-permissions-org.lineageos.sheng.keyboard.xml",
+    ],
 }
 
 prebuilt_etc {
     name: "init.sheng-keyboard-presence.rc",
     src: "init.sheng-keyboard-presence.rc",
     sub_dir: "init",
+    product_specific: true,
+}
+
+prebuilt_etc {
+    name: "privapp-permissions-org.lineageos.sheng.keyboard.xml",
+    src: "privapp-permissions-org.lineageos.sheng.keyboard.xml",
+    sub_dir: "permissions",
     product_specific: true,
 }
