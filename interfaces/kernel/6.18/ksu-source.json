@@ -24,7 +24,7 @@
     "Do not broaden kernel export table or alter core layout to fit generic binary",
     "Test KSU and Magisk separately on same kernel/module family"
   ],
-  "module_built": true,
-  "runtime_verified": true,
-  "flashed": true
+  "module_built": false,
+  "runtime_verified": false,
+  "flashed": false
 }
