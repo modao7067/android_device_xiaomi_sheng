@@ -2,12 +2,16 @@
 package org.lineageos.sheng.keyboard;
 
 import android.app.Application;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.hardware.input.InputManager;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
@@ -38,6 +42,7 @@ public final class PresenceApplication extends Application
 
     private Handler handler;
     private InputManager manager;
+    private PowerManager power;
     private SharedPreferences journal;
     private InputAccess input;
     private KeyboardController controller;
@@ -55,11 +60,20 @@ public final class PresenceApplication extends Application
         journal = createDeviceProtectedStorageContext()
                 .getSharedPreferences("pogo_input_ownership", Context.MODE_PRIVATE);
         manager = getSystemService(InputManager.class);
+        power = getSystemService(PowerManager.class);
         controller = new KeyboardController(this);
         HandlerThread worker = new HandlerThread("sheng-keyboard-presence");
         worker.start();
         handler = new Handler(worker.getLooper());
         KeyboardPointerReceiver.register(this, handler);
+        IntentFilter screenFilter = new IntentFilter();
+        screenFilter.addAction(Intent.ACTION_SCREEN_ON);
+        screenFilter.addAction(Intent.ACTION_SCREEN_OFF);
+        registerReceiver(new BroadcastReceiver() {
+            @Override public void onReceive(Context context, Intent intent) {
+                schedulePoll();
+            }
+        }, screenFilter, null, handler, Context.RECEIVER_NOT_EXPORTED);
         manager.registerInputDeviceListener(this, handler);
         handler.post(poll);
     }
@@ -207,7 +221,9 @@ public final class PresenceApplication extends Application
             }
         } finally {
             handler.removeCallbacks(poll);
-            handler.postDelayed(poll, POLL_MS);
+            if (power == null || power.isInteractive()) {
+                handler.postDelayed(poll, POLL_MS);
+            }
         }
     }
 

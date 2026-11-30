@@ -47,6 +47,7 @@ public final class ShengStylusApplication extends Application {
     private int pairingAttempts;
     private Intent pendingDockPairing;
     private final Runnable reconcileEvent = this::reconcile;
+    private final Runnable tickTask = this::tick;
     private final UEventObserver dockEvents = new UEventObserver() {
         @Override public void onUEvent(UEvent event) { requestReconcile(); }
     };
@@ -94,7 +95,7 @@ public final class ShengStylusApplication extends Application {
         // set dock state, choose a Bluetooth peer or bypass the wake/rate gate.
         dockEvents.startObserving("POWER_SUPPLY_REVERSE_PEN_CHG_STATE=");
         displays.registerDisplayListener(displayEvents, actor);
-        actor.post(this::tick);
+        actor.post(tickTask);
         try { charging = new PenChargingMonitor(this); }
         catch (RuntimeException error) { Log.e(TAG, "Charging feedback startup failed", error); }
     }
@@ -117,7 +118,6 @@ public final class ShengStylusApplication extends Application {
     }
     private void tick() {
         reconcile();
-        actor.postDelayed(this::tick, 500);
     }
     private void requestReconcile() {
         actor.removeCallbacks(reconcileEvent);
@@ -142,6 +142,11 @@ public final class ShengStylusApplication extends Application {
         } catch (Exception error) {
             Log.e(TAG, "Pen actor deferred", error);
             if (session != null) session.close("actor failure");
+        } finally {
+            actor.removeCallbacks(tickTask);
+            if (awake() || session != null) {
+                actor.postDelayed(tickTask, 500);
+            }
         }
     }
 
