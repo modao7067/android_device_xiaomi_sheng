@@ -74,14 +74,15 @@
   <bool name="skip_restoring_network_selection">true</bool>
   <integer name="config_screenBrightnessDoze">17</integer>
   <string name="config_dozeComponent">com.android.systemui/com.android.systemui.doze.DozeService</string>
-  <bool name="config_dozeAlwaysOnDisplayAvailable">true</bool>
+  <!-- LCD panel: do not advertise Always-On Display or enable pickup Doze pulse by default. -->
+  <bool name="config_dozeAlwaysOnDisplayAvailable">false</bool>
   <bool name="config_dozeAlwaysOnEnabled">false</bool>
   <bool name="config_powerDecoupleAutoSuspendModeFromDisplay">true</bool>
   <bool name="config_useDevInputEventForAudioJack">true</bool>
   <bool name="config_hotswapCapable">true</bool>
   <bool name="config_enableWifiDisplay">true</bool>
   <bool name="config_supportDoubleTapWake">true</bool>
-  <bool name="config_dozePulsePickup">true</bool>
+  <bool name="config_dozePulsePickup">false</bool>
   <integer name="config_defaultHapticFeedbackIntensity">3</integer>
   <integer name="config_defaultNotificationVibrationIntensity">3</integer>
   <integer name="config_defaultRingVibrationIntensity">3</integer>
