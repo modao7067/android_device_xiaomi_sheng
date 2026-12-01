@@ -33,4 +33,4 @@
 当前内核为 ACK 6.18.39-Android 17，源码项目放在 `kernel/xiaomi/sheng-build`；
 `kernel/xiaomi/sheng` 链接到该项目的 `sources/k618/ws/common`。
 
-完整构建步骤见交付包根目录的 `BUILD.md`。
+完整构建步骤见交付包根目录的 `BUILD.md`
