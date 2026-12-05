@@ -14,6 +14,7 @@
     {"module": "MiDevAuthService", "package": "com.xiaomi.devauth", "path": "app/MiDevAuthService/MiDevAuthService.apk", "proprietary_source": "product/app/MiDevAuthService/MiDevAuthService.apk;PRESIGNED"}
   ],
   "uninstalled_applications": [
+    {"module": "ShengPixelAperture", "package": "org.lineageos.aperture", "blueprint": "interfaces/input/aperture-pixel/Android.bp"},
     {"module": "ShengIndicatorSettings", "blueprint": "interfaces/lights/Android.bp"},
     {"module": "ShengFaceLab", "blueprint": "interfaces/biometrics/softwareface/Android.bp"},
     {"module": "ShengFaceUnlockLegacy", "blueprint": "interfaces/biometrics/systemface/Android.bp"},

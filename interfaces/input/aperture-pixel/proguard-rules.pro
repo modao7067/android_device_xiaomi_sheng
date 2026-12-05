@@ -1,0 +1,1 @@
+../../../../../../packages/apps/Aperture/app/proguard-rules.pro
