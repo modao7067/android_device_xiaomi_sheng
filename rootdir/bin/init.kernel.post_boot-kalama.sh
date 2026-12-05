@@ -72,7 +72,33 @@ echo 1 > /sys/devices/system/cpu/cpu7/core_ctl/task_thres
 # Setting to 1 by default which means there should be at least
 # 5 tasks eligible to run on gold cluster (tasks running on gold cores
 # plus misfit tasks on silver cores) to trigger assitance from gold+.
-echo 1 > /sys/devices/system/cpu/cpu7/core_ctl/nr_prev_assist_thresh
+# New WALT takes explicit CPU masks. Match the 5.15 runqueue sums for
+# sheng's 3+4+1 topology before enabling core control on gold and prime.
+configure_core_masks() {
+    local dir=/sys/devices/system/cpu/cpu$1/core_ctl
+    echo "$2" > "$dir/nrrun_cpu_mask" &&
+        echo "$3" > "$dir/nrrun_cpu_misfit_mask" &&
+        echo "$4" > "$dir/assist_cpu_mask" &&
+        echo "$5" > "$dir/assist_cpu_misfit_mask"
+}
+core=/sys/devices/system/cpu
+if [ -e "$core/cpu7/core_ctl/nr_prev_assist_thresh" ]; then
+    echo 1 > "$core/cpu7/core_ctl/nr_prev_assist_thresh"
+elif [ -e "$core/cpu7/core_ctl/assist_cpu_mask" ] &&
+     [ "$(cat "$core/cpufreq/policy0/related_cpus")" = '0 1 2' ] &&
+     [ "$(cat "$core/cpufreq/policy3/related_cpus")" = '3 4 5 6' ] &&
+     [ "$(cat "$core/cpufreq/policy7/related_cpus")" = '7' ]; then
+    # Count tasks on this and higher clusters and misfits on the previous
+    # cluster. Only prime counts overflow on gold (including silver misfits).
+    if configure_core_masks 0 0xff 0 0 0 &&
+       configure_core_masks 3 0xf8 0x07 0 0 &&
+       configure_core_masks 7 0x80 0x78 0x78 0x07; then
+        echo 1 > "$core/cpu3/core_ctl/enable"
+        echo 1 > "$core/cpu7/core_ctl/enable"
+    else
+        log -p e -t sheng-core-ctl 'Could not configure WALT CPU masks'
+    fi
+fi
 
 # Disable Core control on silver
 echo 0 > /sys/devices/system/cpu/cpu0/core_ctl/enable
