@@ -144,6 +144,10 @@ std::unique_ptr<PenHidEndpoint> PenHidEndpoint::openVerified(int product, const 
     return result;
 }
 
+int PenHidEndpoint::duplicatePollFd() const {
+    return fcntl(fd_, F_DUPFD_CLOEXEC, 0);
+}
+
 PenHidEndpoint::Read PenHidEndpoint::read(std::array<uint8_t, 15>& report) {
     uint8_t bytes[128]{};
     const ssize_t count = ::read(fd_, bytes, sizeof(bytes));

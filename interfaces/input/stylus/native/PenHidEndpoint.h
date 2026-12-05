@@ -11,6 +11,7 @@ class PenHidEndpoint {
     enum class Read { Empty, Pressure, Other, Error };
     ~PenHidEndpoint();
     static std::unique_ptr<PenHidEndpoint> openVerified(int product, const std::string& address);
+    int duplicatePollFd() const;
     Read read(std::array<uint8_t, 15>& report);
     int type() const { return type_; }
     bool pressureSupported() const { return pressureSupported_; }

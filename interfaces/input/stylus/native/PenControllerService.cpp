@@ -5,6 +5,7 @@
 #include "PenLeaseJournal.h"
 #include <aidl/vendor/lineage/sheng/stylus/BnPenController.h>
 #include <android-base/logging.h>
+#include <android-base/unique_fd.h>
 #include <android/binder_ibinder.h>
 #include <android/binder_manager.h>
 #include <android/binder_process.h>
@@ -13,6 +14,7 @@
 #include <csignal>
 #include <cstdlib>
 #include <mutex>
+#include <poll.h>
 #include <pthread.h>
 #include <thread>
 
@@ -78,6 +80,8 @@ class Service final : public BnPenController {
     void monitor() {
         std::unique_lock<std::mutex> lock(mutex_);
         auto retryAt = std::chrono::steady_clock::time_point{};
+        android::base::unique_fd waitFd;
+        uint64_t waitGeneration = 0;
         while (!stopped_) {
             // Observe Off even with no pending packet so stable-On includes a
             // full second after every actual wake, not merely after startup.
@@ -112,7 +116,25 @@ class Service final : public BnPenController {
                     }
                 }
             }
-            changed_.wait_for(lock, std::chrono::milliseconds(owner_.get() ? 20 : 200));
+            // The duplicated descriptor pins this open file description across
+            // unlock, including when Binder releases and replaces the endpoint.
+            // Only read through the currently owned endpoint under mutex_.
+            if (waitGeneration != generation_) {
+                waitFd.reset(hid_ ? hid_->duplicatePollFd() : -1);
+                waitGeneration = generation_;
+            }
+            if (waitFd.ok()) {
+                pollfd ready{waitFd.get(), POLLIN, 0};
+                lock.unlock();
+                const int result = poll(&ready, 1, 20);
+                lock.lock();
+                // Fall back to timed reads for this generation on a poll error.
+                if (result < 0 || (ready.revents & (POLLERR | POLLHUP | POLLNVAL))) {
+                    waitFd.reset();
+                }
+            } else {
+                changed_.wait_for(lock, std::chrono::milliseconds(owner_.get() ? 20 : 200));
+            }
         }
     }
   public:
