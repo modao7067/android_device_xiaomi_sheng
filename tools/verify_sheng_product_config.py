@@ -98,7 +98,12 @@ def main():
                 assert values.get(key) == value, (key, values.get(key), value)
             catalog = json.loads((source/'configs/product-apps.json').read_text())
             installed = set(values['PRODUCT_PACKAGES'].split())
-            assert {app['module'] for app in catalog['applications']} <= installed
+            specific = catalog.get('product_applications', {})
+            expected_apps = catalog['applications'] + specific.get(product, [])
+            expected_modules = {app['module'] for app in expected_apps}
+            other_modules = {app['module'] for apps in specific.values() for app in apps} - expected_modules
+            assert expected_modules <= installed
+            assert not other_modules & installed
             assert not {app['module'] for app in catalog['uninstalled_applications']} & installed
             copy = ('device/xiaomi/sheng/interfaces/location/permissions/default-permissions-sheng-location.xml'
                     ':product/etc/default-permissions/default-permissions-sheng-location.xml')
@@ -109,7 +114,7 @@ def main():
                 'build/make/core/product_config.mk', 'build/make/core/product.mk',
                 'build/make/core/soong_config.mk', 'build/soong/ui/build/dumpvars.go',
                 'build/soong/android/module.go', 'build/soong/java/base.go')}
-            receipt.update(passed=True, application_count=len(catalog['applications']),
+            receipt.update(passed=True, application_count=len(expected_apps),
                            generated_graphs_unchanged=True)
         except BaseException as error:
             receipt['error'] = repr(error)

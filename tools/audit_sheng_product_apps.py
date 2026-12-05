@@ -31,8 +31,11 @@ def audit(device):
     catalog_path = device/'configs/product-apps.json'
     catalog = json.loads(catalog_path.read_text())
     assert catalog['partition'] == 'product'
-    rows = catalog['applications'] + catalog['uninstalled_applications'] + catalog['companions']
-    known = {r['module'] for r in catalog['applications']+catalog['uninstalled_applications']}
+    specific = catalog.get('product_applications', {})
+    extra = [app for apps in specific.values() for app in apps]
+    apps = catalog['applications'] + extra + catalog['uninstalled_applications']
+    rows = apps + catalog['companions']
+    known = {row['module'] for row in apps}
     products = ('lineage_sheng', 'custom_sheng')
     input_paths = {'configs/product-apps.json', 'device.mk', 'AndroidProducts.mk',
                    'product-common.mk', 'proprietary-files.txt'}
@@ -79,7 +82,12 @@ def audit(device):
         assignments[0]), 'The product interface choice must survive the shipping-API default'
     assert not re.search(r'^\s*(?:override\s+)?OVERRIDE_PRODUCT_ENFORCE_PRODUCT_PARTITION_INTERFACE\b',
                          configuration, re.M), 'Do not use the obsolete testing-only override'
-    paths = [r['path'] for r in catalog['applications']+catalog['companions']]
+    assert set(specific) <= set(products)
+    for product in products:
+        installed = catalog['applications'] + specific.get(product, [])
+        paths = [r['path'] for r in installed + catalog['companions']]
+        assert len(set(paths)) == len(paths), product
+        assert len({r['package'] for r in installed}) == len(installed), product
     ime_body = dict(modules((device/'interfaces/input/ime/Android.bp').read_text()))['ShengSogouIme'][1]
     override_list = re.search(r'\boverrides:\s*\[([^]]*)\]', ime_body)
     overrides = set(re.findall(r'"([^"]+)"', override_list[1])) if override_list else set()
@@ -88,8 +96,6 @@ def audit(device):
     for relative in ('device.mk', 'product-common.mk', *(name+'.mk' for name in products)):
         text = (device/relative).read_text()
         assert not re.search(r'^\s*PRODUCT_PACKAGES\s*\+?=.*\bShengSogouIme\b', text, re.M), relative
-    assert len(set(paths)) == len(paths)
-    assert len(set(r['package'] for r in catalog['applications'])) == len(catalog['applications'])
     return dict(passed=True, application_count=len(catalog['applications']), checked_modules=checked,
                 source_sha256={p: hashlib.sha256((device/p).read_bytes()).hexdigest() for p in sorted(input_paths)})
 

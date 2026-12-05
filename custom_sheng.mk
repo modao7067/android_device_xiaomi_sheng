@@ -20,6 +20,9 @@ PRODUCT_PACKAGES += ShengAttentionOverlay
 # Match Sense enrollment's camera preview to this tablet's natural landscape.
 PRODUCT_PACKAGES += ParanoidSenseResOverlaySheng
 
+# Install the sheng build of PixelOS Aperture with its tablet orientation fixes.
+PRODUCT_PACKAGES += ShengPixelAperture
+
 # Apply identity and policy to this product rather than inheriting base defaults.
 include device/xiaomi/sheng/product-common.mk
 PRODUCT_NAME := custom_sheng

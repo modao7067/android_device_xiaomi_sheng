@@ -13,8 +13,12 @@
     {"module": "MiAONService", "package": "com.xiaomi.aon", "path": "app/MiAONService/MiAONService.apk", "proprietary_source": "product/app/MiAONService/MiAONService.apk"},
     {"module": "MiDevAuthService", "package": "com.xiaomi.devauth", "path": "app/MiDevAuthService/MiDevAuthService.apk", "proprietary_source": "product/app/MiDevAuthService/MiDevAuthService.apk;PRESIGNED"}
   ],
+  "product_applications": {
+    "custom_sheng": [
+      {"module": "ShengPixelAperture", "package": "org.lineageos.aperture", "path": "app/ShengPixelAperture/ShengPixelAperture.apk", "blueprint": "interfaces/input/aperture-pixel/Android.bp"}
+    ]
+  },
   "uninstalled_applications": [
-    {"module": "ShengPixelAperture", "package": "org.lineageos.aperture", "blueprint": "interfaces/input/aperture-pixel/Android.bp"},
     {"module": "ShengIndicatorSettings", "blueprint": "interfaces/lights/Android.bp"},
     {"module": "ShengFaceLab", "blueprint": "interfaces/biometrics/softwareface/Android.bp"},
     {"module": "ShengFaceUnlockLegacy", "blueprint": "interfaces/biometrics/systemface/Android.bp"},
