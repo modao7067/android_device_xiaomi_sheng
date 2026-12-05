@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compile and install the source kernel's Qualcomm and tablet modules."""
 from pathlib import Path
-import argparse, hashlib, json, os, shutil, subprocess, sys
+import argparse, hashlib, json, os, runpy, shutil, subprocess, sys
 
 assert sys.version_info >= (3, 11), 'Use the Android tree prebuilt Python (3.11 or newer)'
 
@@ -68,14 +68,21 @@ if args.install_root is None:
             patch = kernel_overlays/'patches'/name
             subprocess.run(['git','apply','--check',str(patch)],cwd=b,env=env,check=True)
             subprocess.run(['git','apply',str(patch)],cwd=b,env=env,check=True)
-    for name in ("0038-keyboard-panel-state.patch", "0039-keyboard-boot-readiness.patch",
-                 "0040-keyboard-sleep-caps.patch"):
-        patch = kernel_overlays/'patches'/name
-        applied = subprocess.run(['git','apply','--reverse','--check',str(patch)],
-                                 cwd=b,env=env,capture_output=True).returncode == 0
-        if not applied:
-            subprocess.run(['git','apply','--check',str(patch)],cwd=b,env=env,check=True)
-            subprocess.run(['git','apply',str(patch)],cwd=b,env=env,check=True)
+    # Later keyboard patches edit earlier hunks. Verify the entire final file
+    # set before trying to replay individual patches on an incremental build.
+    series = [kernel_overlays/'patches'/name for name in (
+        '0038-keyboard-panel-state.patch', '0039-keyboard-boot-readiness.patch',
+        '0040-keyboard-sleep-caps.patch')]
+    pins = runpy.run_path(str(project/'scripts/android_source_contract.py'))['EXPECTED']
+    touched = {line.removeprefix('+++ b/') for patch in series
+               for line in patch.read_text().splitlines() if line.startswith('+++ b/')}
+    if not all((b/name).is_file() and sha(b/name) == pins[name] for name in touched):
+        for patch in series:
+            applied = subprocess.run(['git','apply','--reverse','--check',str(patch)],
+                                     cwd=b,env=env,capture_output=True).returncode == 0
+            if not applied:
+                subprocess.run(['git','apply','--check',str(patch)],cwd=b,env=env,check=True)
+                subprocess.run(['git','apply',str(patch)],cwd=b,env=env,check=True)
     run([sys.executable, tools/'prepare_sheng_dp_usb.py', '--source-root', b/'k618'])
     run([sys.executable, tools/'prepare_sheng_charge_error_contract.py', '--source-root', b/'k618'])
     run([sys.executable, tools/'prepare_sheng_wlan_response.py', '--source-root', b/'k618'])
