@@ -1274,8 +1274,8 @@
     <data>
       <audio-optimizer-bands>
         <band_optimizer frequency="47" gain_left="-24" gain_right="-24" gain_left_surround="-24" gain_right_surround="-24"/>
-        <band_optimizer frequency="141" gain_left="9" gain_right="9" gain_left_surround="9" gain_right_surround="9"/>
-        <band_optimizer frequency="234" gain_left="12" gain_right="12" gain_left_surround="12" gain_right_surround="12"/>
+        <band_optimizer frequency="141" gain_left="-3" gain_right="-3" gain_left_surround="-3" gain_right_surround="-3"/>
+        <band_optimizer frequency="234" gain_left="6" gain_right="6" gain_left_surround="6" gain_right_surround="6"/>
         <band_optimizer frequency="328" gain_left="-18" gain_right="-18" gain_left_surround="-18" gain_right_surround="-18"/>
         <band_optimizer frequency="469" gain_left="-105" gain_right="-105" gain_left_surround="-105" gain_right_surround="-105"/>
         <band_optimizer frequency="656" gain_left="-64" gain_right="-64" gain_left_surround="-64" gain_right_surround="-64"/>
@@ -1379,8 +1379,8 @@
     <data>
       <audio-optimizer-bands>
         <band_optimizer frequency="47" gain_left="-32" gain_right="-32" gain_left_surround="-32" gain_right_surround="-32"/>
-        <band_optimizer frequency="141" gain_left="24" gain_right="24" gain_left_surround="24" gain_right_surround="24"/>
-        <band_optimizer frequency="234" gain_left="12" gain_right="12" gain_left_surround="12" gain_right_surround="12"/>
+        <band_optimizer frequency="141" gain_left="12" gain_right="12" gain_left_surround="12" gain_right_surround="12"/>
+        <band_optimizer frequency="234" gain_left="6" gain_right="6" gain_left_surround="6" gain_right_surround="6"/>
         <band_optimizer frequency="328" gain_left="-18" gain_right="-18" gain_left_surround="-18" gain_right_surround="-18"/>
         <band_optimizer frequency="469" gain_left="-103" gain_right="-103" gain_left_surround="-103" gain_right_surround="-103"/>
         <band_optimizer frequency="656" gain_left="-85" gain_right="-85" gain_left_surround="-85" gain_right_surround="-85"/>
@@ -1484,8 +1484,8 @@
     <data>
       <audio-optimizer-bands>
         <band_optimizer frequency="47" gain_left="-480" gain_right="-480" gain_left_surround="-480" gain_right_surround="-480"/>
-        <band_optimizer frequency="141" gain_left="-24" gain_right="-24" gain_left_surround="-24" gain_right_surround="-24"/>
-        <band_optimizer frequency="234" gain_left="-44" gain_right="-44" gain_left_surround="-44" gain_right_surround="-44"/>
+        <band_optimizer frequency="141" gain_left="-36" gain_right="-36" gain_left_surround="-36" gain_right_surround="-36"/>
+        <band_optimizer frequency="234" gain_left="-50" gain_right="-50" gain_left_surround="-50" gain_right_surround="-50"/>
         <band_optimizer frequency="328" gain_left="-91" gain_right="-91" gain_left_surround="-91" gain_right_surround="-91"/>
         <band_optimizer frequency="469" gain_left="-119" gain_right="-119" gain_left_surround="-119" gain_right_surround="-119"/>
         <band_optimizer frequency="656" gain_left="-119" gain_right="-119" gain_left_surround="-119" gain_right_surround="-119"/>
@@ -1589,8 +1589,8 @@
     <data>
       <audio-optimizer-bands>
         <band_optimizer frequency="47" gain_left="-239" gain_right="-239" gain_left_surround="-239" gain_right_surround="-239"/>
-        <band_optimizer frequency="141" gain_left="24" gain_right="24" gain_left_surround="24" gain_right_surround="24"/>
-        <band_optimizer frequency="234" gain_left="-12" gain_right="-12" gain_left_surround="-12" gain_right_surround="-12"/>
+        <band_optimizer frequency="141" gain_left="12" gain_right="12" gain_left_surround="12" gain_right_surround="12"/>
+        <band_optimizer frequency="234" gain_left="-18" gain_right="-18" gain_left_surround="-18" gain_right_surround="-18"/>
         <band_optimizer frequency="328" gain_left="-37" gain_right="-37" gain_left_surround="-37" gain_right_surround="-37"/>
         <band_optimizer frequency="469" gain_left="-66" gain_right="-66" gain_left_surround="-66" gain_right_surround="-66"/>
         <band_optimizer frequency="656" gain_left="-71" gain_right="-71" gain_left_surround="-71" gain_right_surround="-71"/>
