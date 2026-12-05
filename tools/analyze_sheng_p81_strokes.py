@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Summarize a completed P81c signals probe capture without synthesizing input."""
 import argparse
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import Counter
 import json
 from pathlib import Path
@@ -37,15 +37,20 @@ def analyze(text):
             contact_ns += end - start
         elif end - start < 6_000_000:
             first = bisect_right(times, start) - 1
-            last = bisect_right(times, end) - 1
-            if first < 0 or start - times[first] > 20_000_000 or end - times[last] > 20_000_000:
+            # Bracket both physical edges. A positive sample before release
+            # alone cannot establish contact when the pen next reports zero.
+            last = bisect_left(times, end)
+            if (first < 0 or last == len(times) or start - times[first] > 20_000_000
+                    or times[last] - end > 20_000_000):
                 gaps['pressure_unavailable'] += 1
             elif min(pressures[first:last + 1]) > 0:
                 gaps['positive_pressure'] += 1
             else:
                 gaps['zero_pressure_observed'] += 1
     downs = Counter(t // 1_000_000_000 for t, v in edges if v == 1)
-    return dict(hid_reports=len(reports), input_events=len(events), downs=sum(downs.values()),
+    axis = [int(v) for _, kind, code, v in events if (kind, code) == ('3', '24')]
+    return dict(nonzero_axis_levels=len({v for v in axis if v > 0}),
+                max_axis_pressure=max(axis, default=None), hid_reports=len(reports), input_events=len(events), downs=sum(downs.values()),
                 max_downs_per_integer_second=max(downs.values(), default=0),
                 complete_contact_seconds=round(contact_ns / 1e9, 6),
                 short_up_intervals=sum(gaps.values()), short_up_by_hid=dict(gaps))
