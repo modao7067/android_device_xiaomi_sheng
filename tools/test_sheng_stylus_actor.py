@@ -166,7 +166,7 @@ public class BluetoothGatt {
  public final Map<UUID,BluetoothGattService> services=new HashMap<>();
  public final List<byte[]> commands=new ArrayList<>();public final List<byte[]> subscriptions=new ArrayList<>();
  public final List<String> trace=new ArrayList<>(); public final BluetoothGattCharacteristic command,reply,pressure,buttons;
- public int assignments,pressureStatus,disconnects,closes,pressureAckDelay=10,screenAckDelay=10;public boolean omitWriteCallback,omitReply;
+ public static final int GATT_WRITE_NOT_PERMITTED=3; public int assignments,pressureStatus,disconnects,closes,pressureAckDelay=10,screenAckDelay=10;public boolean omitWriteCallback,omitReply;
  public int activeReply=1,activeBeforeReply=-1,activeAfterReply=-1;
  public int commandAckDelay=10;
  public boolean failDisconnect,failClose;
@@ -283,6 +283,12 @@ public class PenActorTest {
  static void failures(){Run r=new Run();r.start();r.pen.gatt.pressureStatus=3;r.run(4000);
   check(r.finished==1&&r.nativeControl.releases==1&&r.inputs.restores==1,"pressure CCCD rejection restores acquired lease");
   check(r.displays.display.rate==144,"CCCD failure removes display vote");
+  r=new Run();r.start();r.pen.gatt.pressureStatus=3;
+  r.pen.gatt.pressure.getDescriptor(BluetoothGatt.sig("2902")).value[0]=1;r.run(4000);
+  check(r.finished==0 && r.pen.gatt.trace.contains("button-ccc"),"readback confirms existing Pro pressure subscription");
+  r=new Run();r.start();r.pen.gatt.pressureStatus=3;
+  r.pen.gatt.pressure.getDescriptor(BluetoothGatt.sig("2902")).value[0]=2;r.run(4000);
+  check(r.finished==1 && r.nativeControl.releases==1,"indications alone do not enable pressure notifications");
   r=new Run();r.pen.pnp[0]=2;r.start();r.run(3000);
   check(r.finished==1&&r.nativeControl.acquires==0&&r.inputs.proGuards==0,"wrong vendor namespace cannot acquire hardware/input");
   r=new Run();r.start();r.pen.gatt.omitWriteCallback=true;r.run(18000);

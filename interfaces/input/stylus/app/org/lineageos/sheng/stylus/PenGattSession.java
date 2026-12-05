@@ -369,6 +369,14 @@ final class PenGattSession extends BluetoothGattCallback {
                 done(null); return;
             }
             if (!matching(g, "descriptor-write", d)) return;
+            if (model == PenModel.PRO && status == BluetoothGatt.GATT_WRITE_NOT_PERMITTED
+                    && pressure != null && d == pressure.getDescriptor(CCCD)) {
+                // HidHost and the MIPP client share this physical CCCD. A fresh ATT read
+                // can confirm it was already enabled on the current connection.
+                pendingKind = "pressure-cccd-readback";
+                if (!g.readDescriptor(d)) close("Pressure CCCD readback submission rejected");
+                return;
+            }
             if (status != 0) { close("Notification subscription status=" + status); return; }
             done(null);
         });
@@ -376,6 +384,15 @@ final class PenGattSession extends BluetoothGattCallback {
     @Override public void onDescriptorRead(BluetoothGatt g, BluetoothGattDescriptor d, int status, byte[] value) {
         final byte[] copy = value == null ? null : value.clone();
         actor.post(() -> {
+            if (matching(g, "pressure-cccd-readback", d)) {
+                if (status != 0 || !java.util.Arrays.equals(copy, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)) {
+                    close("Pressure notification not confirmed by CCCD readback, status=" + status);
+                    return;
+                }
+                Log.i(ShengStylusApplication.TAG, "Confirmed existing pressure notification subscription");
+                done(null);
+                return;
+            }
             if (!matching(g, "descriptor-read", d)) return;
             if (status != 0) { close("Report reference status=" + status); return; }
             done(copy);
