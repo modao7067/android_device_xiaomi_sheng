@@ -11,9 +11,12 @@ genrule {
     name: "sheng_pixel_aperture_capture_src",
     srcs: ["java/org/lineageos/aperture/viewmodels/CameraViewModel.kt"],
     out: ["CameraViewModel.kt"],
-    // Only replace the two file-output overloads. Fail on a changed upstream capture path.
+    // On sheng, natural landscape reads 270 degrees from OrientationEventListener.
+    // Convert its UI-only angle to panel coordinates before quantization.
     cmd: "test $$(grep -Fc 'cameraController.takePicture(' $(in)) -eq 2 && " +
+        "test $$(grep -Fc 'Rotation.fromDegreesInAperture(orientation)' $(in)) -eq 1 && " +
         "sed -e '/^import androidx.camera.view.LifecycleCameraController$$/a import androidx.camera.view.takeShengPicture' " +
+        "-e 's/Rotation\\.fromDegreesInAperture(orientation)/Rotation.fromDegreesInAperture((orientation + 90) % 360)/' " +
         "-e 's/cameraController\\.takePicture(/cameraController.takeShengPicture(/g' $(in) > $(out)",
 }
 
