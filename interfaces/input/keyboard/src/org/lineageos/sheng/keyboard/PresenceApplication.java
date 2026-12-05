@@ -192,7 +192,7 @@ public final class PresenceApplication extends Application
             controller.update(state, !angleBlocked && tabletMode == 0 && Settings.System.getInt(
                     getContentResolver(), "touchpad_enabled", 1) != 0,
                     Settings.Secure.getInt(getContentResolver(), KeyboardBacklight.SETTING, -1),
-                    tabletMode);
+                    KeyboardBacklight.foldMode(tabletMode, angleBlocked));
             Boolean usable = state != null && !state || tabletMode == 1 ? Boolean.FALSE
                     : Boolean.TRUE.equals(state) && tabletMode == 0 ? Boolean.valueOf(!angleBlocked) : null;
             if (usable == null) {

@@ -33,6 +33,13 @@ public final class KeyboardBacklightTest {
         control.update(false, 100, 0);
         control.apply(true, send);
         check(sent, List.of(60, 0, 60, 60));
+        for (int mode : new int[] {KeyboardBacklight.foldMode(0, true),
+                KeyboardBacklight.foldMode(1, true), KeyboardBacklight.foldMode(1, false),
+                KeyboardBacklight.foldMode(-1, true), KeyboardBacklight.foldMode(0, false)}) {
+            control.update(true, 60, mode);
+            control.apply(true, send);
+        }
+        check(sent, List.of(60, 0, 60, 60, 0, 60));
         System.out.println("PASS keyboard backlight submission lifecycle");
     }
 

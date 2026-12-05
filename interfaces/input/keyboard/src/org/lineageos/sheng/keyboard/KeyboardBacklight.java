@@ -9,6 +9,11 @@ final class KeyboardBacklight {
     private int target = -1;
     private int submitted = -1;
 
+    // Use the same hinge decision as pogo input while preserving unknown hall state.
+    static int foldMode(int tabletMode, boolean angleBlocked) {
+        return tabletMode == 0 && angleBlocked ? 1 : tabletMode;
+    }
+
     void update(Boolean connected, int percent, int tabletMode) {
         target = !Boolean.TRUE.equals(connected) || percent < 0 || percent > 100
                 || (tabletMode != 0 && tabletMode != 1) ? -1 : tabletMode == 1 ? 0 : percent;
