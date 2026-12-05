@@ -8,6 +8,11 @@ TARGET_SCREEN_WIDTH := 3048
 TARGET_SCREEN_HEIGHT := 2032
 $(call inherit-product, vendor/custom/config/common_full_tablet_wifionly.mk)
 
+# Product copy rules take the first source per destination. Place the tested
+# Android config before the inherited stock ODM entry.
+PRODUCT_COPY_FILES += \
+    device/xiaomi/sheng/configs/touch/n81a_nova_thp_config.ini:$(TARGET_COPY_OUT_ODM)/firmware/n81a_nova_thp_config.ini
+
 $(call inherit-product, device/xiaomi/sheng/device.mk)
 
 # Match the permissions requested by PixelOS's prebuilt product Clock.
