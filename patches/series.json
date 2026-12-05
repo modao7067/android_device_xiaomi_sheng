@@ -41,7 +41,8 @@
       {
         "path": "libs/WindowManager/Shell/src/com/android/wm/shell/transition/RemoteTransitionHandler.java",
         "before_sha256": "bbcc1e78e0e2228060f6b24a0b11c623b676bb8b3628a9b01a05065e7a3ecf58",
-        "after_sha256": "2fa655846ce8a47b9b237ef1ba8afbaefa92b0758cdd892cfbd4dc15aea39055"
+        "after_sha256": "2fa655846ce8a47b9b237ef1ba8afbaefa92b0758cdd892cfbd4dc15aea39055",
+        "desktop_home_sha256": "67c45101e685abc2b8a3e7c69c3dced76e1475aafdbb4cab660525c51cd2876d"
       }
     ]
   }

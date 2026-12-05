@@ -6,6 +6,13 @@ import argparse, hashlib, json, os, shutil, subprocess, sys
 def sha(p):
     with p.open('rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
 
+def matches_prepared_file(repo, entry):
+    path = repo / entry['path']
+    if not path.is_file():
+        return False
+    # The desktop home-transition patch is staged on top of the embedded-launch fix.
+    return sha(path) in (entry['after_sha256'], entry.get('desktop_home_sha256'))
+
 def main():
     if sys.version_info < (3,11): raise SystemExit('Python 3.11 or newer is required')
     ap=argparse.ArgumentParser(description=__doc__)
@@ -38,7 +45,7 @@ def main():
     pending=[]
     for item in series:
         repo=rom/item['project']; patch=package/'patches'/item['patch']
-        if all((repo/f['path']).is_file() and sha(repo/f['path'])==f['after_sha256'] for f in item['files']):
+        if all(matches_prepared_file(repo, f) for f in item['files']):
             print('Already applied:',item['patch']); continue
         if not all((repo/f['path']).is_file() and sha(repo/f['path'])==f['before_sha256'] for f in item['files']):
             raise SystemExit('Source differs from patch baseline: '+item['project']+
@@ -59,7 +66,7 @@ def main():
     if not dep_link.exists(): dep_link.symlink_to(deps,target_is_directory=True)
     for repo,patch in pending: subprocess.run(['git','apply',str(patch)],cwd=repo,check=True)
     for item in series:
-        assert all(sha(rom/item['project']/f['path'])==f['after_sha256'] for f in item['files'])
+        assert all(matches_prepared_file(rom/item['project'], f) for f in item['files'])
     assert (rom/'kernel/xiaomi/sheng').resolve()==(rom/'kernel/xiaomi/sheng-build/sources/k618/ws/common').resolve()
     print('Ready. Follow BUILD.md to select the ROM product and compile.')
 
