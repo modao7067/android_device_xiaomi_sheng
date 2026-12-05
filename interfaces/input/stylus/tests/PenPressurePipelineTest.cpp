@@ -42,6 +42,7 @@ size_t reportIndex = 0;
 unsigned directoryIndex = 0;
 int nextFd = 50000, product = 0x4d80, vendor = 34;
 bool duplicate = false, panelOn = true, failReply = false, badAck = false;
+int writesBeforeBrokenPipe = -1;
 uid_t peerUid = 1000;
 double now = 0;
 std::string identity = "70:61:EE:8A:6C:67", penName = "Xiaomi Focus Pen";
@@ -193,6 +194,15 @@ void malformedAndTransportFailures() {
     require(controller.acquire(3) == Result::Applied && controller.setMode(37, 1) == Result::Applied,
             "failure fixture ready");
     report = {5, 0x34, 0x12};
+    require(controller.forwardPressure(report.data(), report.size()) == Result::Applied,
+            "prime reusable pressure socket");
+    const size_t beforeRestart = pressures();
+    writesBeforeBrokenPipe = 0;
+    require(controller.forwardPressure(report.data(), report.size()) == Result::Applied
+            && pressures() == beforeRestart + 1, "stale socket reconnects and delivers once");
+    writesBeforeBrokenPipe = 1;
+    require(controller.forwardPressure(report.data(), report.size()) == Result::Error
+            && pressures() == beforeRestart + 1, "partially sent pressure is never retried");
     failReply = true;
     const size_t before = pressures();
     require(controller.forwardPressure(report.data(), report.size()) == Result::Error,
@@ -337,6 +347,12 @@ int __wrap_fcntl(int fd, int command, ...) {
 ssize_t __wrap_send(int fd, const void* buffer, size_t length, int flags) {
     require(flags == MSG_NOSIGNAL, "THP write cannot terminate process with SIGPIPE");
     auto& handle = *handles.at(fd);
+    if (writesBeforeBrokenPipe == 0) {
+        writesBeforeBrokenPipe = -1;
+        errno = EPIPE;
+        return -1;
+    }
+    if (writesBeforeBrokenPipe > 0) --writesBeforeBrokenPipe;
     const size_t count = std::min(length, size_t{73});
     const auto* bytes = static_cast<const uint8_t*>(buffer);
     handle.request.insert(handle.request.end(), bytes, bytes + count);

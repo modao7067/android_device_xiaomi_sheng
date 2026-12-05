@@ -52,7 +52,7 @@ class PosixPenHardware final : public PenHardware {
                 || length != sizeof(peer) || peer.uid != 1000) return -1;
         return fcntl(socketFd.value, F_DUPFD_CLOEXEC, 0);
     }
-    static bool exchange(int fd, TouchCommand& command) {
+    static bool exchange(int fd, TouchCommand& command, bool* disconnectedBeforeWrite = nullptr) {
         if (fd < 0 || !panelOn()) return false;
         const double deadline = monotonic() + 3;
         for (const bool sending : {true, false}) {
@@ -63,7 +63,13 @@ class PosixPenHardware final : public PenHardware {
                         ? send(fd, reinterpret_cast<char*>(&command) + done, sizeof(command) - done, MSG_NOSIGNAL)
                         : recv(fd, reinterpret_cast<char*>(&command) + done, sizeof(command) - done, 0);
                 if (n < 0 && errno == EINTR) continue;
-                if (n <= 0) return false;
+                if (n <= 0) {
+                    if (disconnectedBeforeWrite && sending && done == 0 && n < 0
+                            && (errno == EPIPE || errno == ECONNRESET || errno == ENOTCONN)) {
+                        *disconnectedBeforeWrite = true;
+                    }
+                    return false;
+                }
                 done += static_cast<size_t>(n);
             }
         }
@@ -97,13 +103,23 @@ class PosixPenHardware final : public PenHardware {
     }
     bool pressure(const uint8_t* report, size_t length) override {
         if (!report || length != 15 || report[0] != 5) return false;
-        if (pressureFd_ < 0) pressureFd_ = connectThp();
+        const bool reused = pressureFd_ >= 0;
+        if (!reused) pressureFd_ = connectThp();
         TouchCommand command;
         command.operation = 7;
         command.mode = 1088;
         command.count = static_cast<uint16_t>(length);
         for (size_t i = 0; i < length; ++i) command.data[i] = report[i];
-        const bool applied = exchange(pressureFd_, command) && command.panel == 0
+        bool disconnectedBeforeWrite = false;
+        bool exchanged = exchange(pressureFd_, command, &disconnectedBeforeWrite);
+        // A THP restart can leave a cached stream pointing at the old server.
+        // Retry only if the kernel accepted zero bytes on that stream.
+        if (reused && disconnectedBeforeWrite) {
+            close(pressureFd_);
+            pressureFd_ = connectThp();
+            exchanged = exchange(pressureFd_, command);
+        }
+        const bool applied = exchanged && command.panel == 0
                 && command.operation == 7 && command.mode == 1088 && command.count == 0;
         if (!applied && pressureFd_ >= 0) {
             close(pressureFd_); pressureFd_ = -1;
