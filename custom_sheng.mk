@@ -8,11 +8,6 @@ TARGET_SCREEN_WIDTH := 3048
 TARGET_SCREEN_HEIGHT := 2032
 $(call inherit-product, vendor/custom/config/common_full_tablet_wifionly.mk)
 
-# Product copy rules take the first source per destination. Place the tested
-# Android config before the inherited stock ODM entry.
-PRODUCT_COPY_FILES += \
-    device/xiaomi/sheng/configs/touch/n81a_nova_thp_config.ini:$(TARGET_COPY_OUT_ODM)/firmware/n81a_nova_thp_config.ini
-
 # DMS reads its speaker tuning from ODM on sheng.
 PRODUCT_COPY_FILES += \
     device/xiaomi/sheng/configs/audio/dax-default.xml:$(TARGET_COPY_OUT_ODM)/etc/dolby/dax-default.xml
