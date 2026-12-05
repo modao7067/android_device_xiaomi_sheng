@@ -13,6 +13,10 @@ $(call inherit-product, vendor/custom/config/common_full_tablet_wifionly.mk)
 PRODUCT_COPY_FILES += \
     device/xiaomi/sheng/configs/touch/n81a_nova_thp_config.ini:$(TARGET_COPY_OUT_ODM)/firmware/n81a_nova_thp_config.ini
 
+# DMS reads its speaker tuning from ODM on sheng.
+PRODUCT_COPY_FILES += \
+    device/xiaomi/sheng/configs/audio/dax-default.xml:$(TARGET_COPY_OUT_ODM)/etc/dolby/dax-default.xml
+
 $(call inherit-product, device/xiaomi/sheng/device.mk)
 
 # Match the permissions requested by PixelOS's prebuilt product Clock.
