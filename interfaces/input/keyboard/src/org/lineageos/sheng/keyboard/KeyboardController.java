@@ -16,6 +16,7 @@ final class KeyboardController implements KeyboardHal.Listener {
     private final Handler worker;
     private final Handler authWorker;
     private final KeyboardHal hal;
+    private final KeyboardHinge hinge;
     private final MiDevAuthClient auth;
     private final PowerManager power;
     private final KeyboardFeatureCommands features;
@@ -42,6 +43,7 @@ final class KeyboardController implements KeyboardHal.Listener {
     KeyboardController(Context context) {
         HandlerThread thread = new HandlerThread("sheng-keyboard-link"); thread.start();
         worker = new Handler(thread.getLooper());
+        hinge = new KeyboardHinge(context, worker);
         automaticBacklight = new KeyboardAutomaticBacklight(context, worker);
         HandlerThread authThread = new HandlerThread("sheng-keyboard-auth"); authThread.start();
         authWorker = new Handler(authThread.getLooper());
@@ -54,6 +56,8 @@ final class KeyboardController implements KeyboardHal.Listener {
                 () -> active && awake && verified);
         auth = new MiDevAuthClient(context, () -> worker.post(() -> { nextAttempt = 0; attempts = 0; }));
     }
+
+    boolean angleBlocked() { return hinge.blocked(); }
 
     void update(Boolean connection, boolean enableTouchpad, int brightness, int tabletMode) {
         worker.post(() -> {
@@ -89,6 +93,7 @@ final class KeyboardController implements KeyboardHal.Listener {
             needsWake = true; awake = false;
             if (!connected) { verified = false; keyboardType = -1; }
         }
+        hinge.listen(usable && verified);
         if (!usable) return;
         if (verified) {
             if (!wakeIfNeeded()) return;
@@ -132,12 +137,17 @@ final class KeyboardController implements KeyboardHal.Listener {
     }
 
     @Override public void onTransportLost() {
+        hinge.listen(false);
         cancel(); verified = false; attempts = 0; nextAttempt = 0; needsWake = true; awake = false;
     }
 
     @Override public void onReply(byte[] reply) {
         int command = reply[4] & 0xff;
         boolean fromKeyboard = (reply[2] & 0xff) == KeyboardProtocol.KEYBOARD;
+        if (fromKeyboard && command == 0x64) {
+            hinge.onGravity(reply);
+            return;
+        }
         if (fromKeyboard && reply[1] == 0x30 && command == KeyboardProtocol.VERSION) {
             int nextType = KeyboardProtocol.keyboardType(reply);
             if (nextType != keyboardType) backlight.invalidate();

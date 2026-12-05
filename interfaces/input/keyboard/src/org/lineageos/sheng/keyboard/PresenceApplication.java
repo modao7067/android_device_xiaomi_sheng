@@ -188,12 +188,13 @@ public final class PresenceApplication extends Application
                 // The stock transport manages its firmware lifecycle itself.
             }
             int tabletMode = input.tabletMode();
-            controller.update(state, tabletMode == 0 && Settings.System.getInt(
+            boolean angleBlocked = controller.angleBlocked();
+            controller.update(state, !angleBlocked && tabletMode == 0 && Settings.System.getInt(
                     getContentResolver(), "touchpad_enabled", 1) != 0,
                     Settings.Secure.getInt(getContentResolver(), KeyboardBacklight.SETTING, -1),
                     tabletMode);
             Boolean usable = state != null && !state || tabletMode == 1 ? Boolean.FALSE
-                    : Boolean.TRUE.equals(state) && tabletMode == 0 ? Boolean.TRUE : null;
+                    : Boolean.TRUE.equals(state) && tabletMode == 0 ? Boolean.valueOf(!angleBlocked) : null;
             if (usable == null) {
                 pending = null;
                 applied = null;
@@ -209,7 +210,7 @@ public final class PresenceApplication extends Application
                 if (!usable.equals(applied)) {
                     applied = usable;
                     Log.i(TAG, "Pogo connected=" + state + " folded=" + (tabletMode == 1)
-                            + " usable=" + usable);
+                            + " angleBlocked=" + angleBlocked + " usable=" + usable);
                 }
             }
         } catch (Exception error) {
