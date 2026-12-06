@@ -1,0 +1,23 @@
+cc_library_shared {
+    name: "libsheng_viper_re",
+    srcs: [
+        "sheng-speaker.cpp",
+        "driver/src/ViperContext.cpp",
+        "driver/src/viper/ViPER.cpp",
+        "driver/src/viper/effects/*.cpp",
+        "driver/src/viper/utils/*.cpp",
+    ],
+    local_include_dirs: ["driver/src/include", "driver/src"],
+    cflags: [
+        "-DVERSION_CODE=20231210",
+        "-DVERSION_NAME=\"0.6.1\"",
+        "-O3",
+        "-fvisibility=hidden",
+    ],
+    cpp_std: "gnu++17",
+    compile_multilib: "64",
+    device_specific: true,
+    relative_install_path: "soundfx",
+    shared_libs: ["liblog"],
+    stl: "libc++_static",
+}

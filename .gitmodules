@@ -1,0 +1,3 @@
+[submodule "viper"]
+	path = interfaces/compat/viper/driver
+	url = https://github.com/AndroidAudioMods/ViPERFX_RE.git

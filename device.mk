@@ -558,3 +558,6 @@ PRODUCT_PACKAGES += \
     libsheng_histen_direct \
     sheng-histend \
     sheng-histen-runtime
+
+# Session-zero speaker correction selected by ShengDolby.
+PRODUCT_PACKAGES += libsheng_viper_re
