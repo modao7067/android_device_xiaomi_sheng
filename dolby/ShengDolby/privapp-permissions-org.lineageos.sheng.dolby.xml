@@ -3,5 +3,6 @@
     <privapp-permissions package="org.lineageos.sheng.dolby">
         <permission name="android.permission.MODIFY_DEFAULT_AUDIO_EFFECTS" />
         <permission name="android.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED" />
+        <permission name="android.permission.MODIFY_AUDIO_ROUTING" />
     </privapp-permissions>
 </permissions>
