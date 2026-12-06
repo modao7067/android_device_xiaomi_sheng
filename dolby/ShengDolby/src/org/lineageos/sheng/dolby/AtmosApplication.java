@@ -258,7 +258,7 @@ public final class AtmosApplication extends ContextWrapper {
   String spatialKey() { return spatial.requestKey; }
   boolean spatialWanted(String key) { return key != null && preferences.getBoolean(key, false); }
   private boolean spatialBaseMatches(String key) {
-    return key != null && (OppoSpatial.SPEAKER_KEY.equals(key) ? routedEffect.isORealitySpeaker() : routedEffect.isORealityHeadphones());
+    return key != null && routedEffect.isORealityHeadphones();
   }
   int spatialHint() { return spatial.hint; }
   String spatialStatus() { return spatial.summary; }
@@ -271,6 +271,22 @@ public final class AtmosApplication extends ContextWrapper {
       if (key == null || !key.equals(spatial.requestKey) || (wanted && (spatial.hint != 0 || !spatialBaseMatches(key)))) return;
       if (!preferences.edit().putBoolean(key, wanted).commit()) return;
       syncSpatial();
+    });
+  }
+
+  synchronized void chooseORealityForEndpoint(String key, boolean spatialOn) {
+    if (key == null) return;
+    long generation = ++requestGeneration;
+    worker.post(() -> {
+      if (generation != requestGeneration) return;
+      workerGeneration = generation;
+      spatial.route();
+      if (!key.equals(spatial.requestKey) || (spatialOn && spatial.hint != 0)) { applyEffect(); return; }
+      desiredEffect = EFFECT_OREALITY;
+      invalidate(false);
+      applyEffect();
+      if (generation == requestGeneration && !state.failed && state.ready && state.selectedEffect == EFFECT_OREALITY)
+        setSpatialWanted(key, spatialOn); // Recheck the endpoint and the verified base insert on the worker.
     });
   }
 
@@ -370,6 +386,7 @@ public final class AtmosApplication extends ContextWrapper {
   }
 
   private UUID availableImplementation(int mode) {
+    spatial.route(); // Also update the earphone shortcut while a different effect is selected.
     int output = mediaOutputType();
     UUID oppo = OReality.forOutput(output);
     UUID histen = HvsHeadphones.target(output, hvsEndpoint != null, histenRegistered, hvsRegistered);

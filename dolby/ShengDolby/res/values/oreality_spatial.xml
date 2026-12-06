@@ -9,5 +9,6 @@
     <string name="spatial_format">Current playback format is unsupported</string>
     <string name="spatial_wet">Spatial audio is on</string>
     <string name="spatial_unverified">Connecting to the audio output…</string>
-    <string name="spatial_route">%1$s requires the built-in speaker or identified Bluetooth headphones</string>
+    <string name="spatial_route">%1$s requires Bluetooth headphones</string>
+    <string name="spatial_picker_name">OPPO spatial audio</string>
 </resources>

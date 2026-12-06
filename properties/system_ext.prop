@@ -2,7 +2,7 @@
 ro.audio.spatializer_enabled=true
 ro.audio.spatializer_binaural_enabled_default=false
 ro.audio.spatializer_transaural_enabled_default=false
-ro.audio.stereo_spatialization_transaural_enabled=true
+ro.audio.stereo_spatialization_transaural_enabled=false
 ro.audio.stereo_spatialization_binaural_enabled=true
 
 # Bluetooth
