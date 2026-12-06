@@ -77,6 +77,19 @@ class PosixPenHardware final : public PenHardware {
     }
   public:
     ~PosixPenHardware() override { if (pressureFd_ >= 0) close(pressureFd_); }
+    int modelMask() override {
+        Fd fd(open("/sys/module/nt36532_touch/parameters/sheng_pen_model_mask", O_RDONLY | O_CLOEXEC));
+        if (fd.value < 0) return -1;
+        char buf[16];
+        const ssize_t n = read(fd.value, buf, sizeof(buf));
+        if (n < 2 || n >= static_cast<ssize_t>(sizeof(buf)) || buf[n-1] != '\n') return -1;
+        int mask = 0;
+        for (ssize_t i = 0; i < n-1; ++i) {
+            if (buf[i] < '0' || buf[i] > '9' || mask > 256) return -1;
+            mask = mask * 10 + buf[i] - '0';
+        }
+        return mask;
+    }
     bool stableOn() override {
         if (!panelOn()) { observedOn_ = -1; return false; }
         const double current = monotonic();
