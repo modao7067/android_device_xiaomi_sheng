@@ -212,8 +212,183 @@ static void check_concurrent_clear(struct sheng_render_mode dry) {
   CHECK(!pthread_join(control, NULL));
   CHECK(snapshot().busy_callbacks > before);
 }
+static uint32_t track_for_cap(unsigned cap) {
+  switch (cap) {
+  case 2:
+    return 3;
+  case 4:
+    return 0x33;
+  case 6:
+    return 0x3f;
+  case 8:
+    return 0x63f;
+  case 12:
+    return 0x2d63f;
+  default:
+    CHECK(0);
+    return 0;
+  }
+}
+
+// Keep the generator in lockstep with headphones/reference.cpp, including the
+// PRNG advances on muted channels and silence. The PCM file is the donor
+// output.
+static float bt_input(size_t frame, unsigned ch, unsigned width,
+                      uint32_t *rng) {
+  size_t block = frame / 480;
+  *rng = *rng * 1664525u + 1013904223u;
+  if (block == 0 || block >= width + 7 || (block <= width && ch != block - 1))
+    return 0.f;
+  if (block == width + 4)
+    return ((int)((frame % 480 + ch) % 3) - 1) * 1.25f;
+  return ((int)(*rng >> 8) - 8388608) * 0x1p-24f;
+}
+
+// Compare both output lanes starting with the delay block and ending with
+// the last buffered frame. An unaligned stop in a silent input block has the
+// same valid donor prefix after the adapter pads its final input with zeros.
+static void compare_bt_frames(const float *reference, size_t frames,
+                              unsigned width) {
+  const unsigned chunks[] = {17, 479, 721, 1, 267};
+  uint32_t rng = 0x198001u;
+  unsigned active[2] = {}, tail = 0;
+  uint64_t initial = snapshot().wet_frames;
+  for (size_t pos = 0, step = 0; pos < frames + 480; ++step) {
+    bool drain = pos >= frames;
+    if (pos == frames) {
+      CHECK(!level(0) && !status(EFFECT_CMD_DISABLE, NULL, 0));
+      CHECK(snapshot().flags == SHENG_STATUS_DRAINING);
+    }
+    size_t n = chunks[step % 5], left = (drain ? frames + 480 : frames) - pos;
+    if (n > left)
+      n = left;
+    float input[721 * 12], output[721 * 2];
+    if (!drain)
+      for (size_t i = 0; i < n; ++i)
+        for (unsigned ch = 0; ch < width; ++ch)
+          input[i * width + ch] = bt_input(pos + i, ch, width, &rng);
+    float *dst = step % 2 && !drain ? input : output;
+    if (dst == output)
+      for (size_t i = 0; i < n * 2; ++i)
+        dst[i] = NAN;
+    audio_buffer_t a = {.frameCount = n, .f32 = input},
+                   b = {.frameCount = n, .f32 = dst};
+    CHECK(!(*h)->process(h, &a, &b));
+    for (size_t i = 0; i < n; ++i)
+      for (unsigned ch = 0; ch < 2; ++ch) {
+        size_t frame = pos + i;
+        float want = frame < 480 ? 0.f : reference[2 * (frame - 480) + ch];
+        float got = dst[2 * i + ch];
+        if (memcmp(&got, &want, sizeof(got)) || !isfinite(got)) {
+          fprintf(stderr,
+                  "BT PCM mismatch output frame %zu lane %u: %a != %a\n", frame,
+                  ch, got, want);
+          exit(1);
+        }
+        active[ch] += got != 0;
+        if (frame >= (width + 8) * 480)
+          tail += got != 0;
+      }
+    pos += n;
+  }
+  float samples[12] = {};
+  audio_buffer_t a = {.frameCount = 1, .f32 = samples};
+  CHECK((*h)->process(h, &a, &a) == -ENODATA);
+  CHECK(snapshot().wet_frames - initial == frames && active[0] && active[1] &&
+        tail);
+}
+
+static void bt_dry_route(uint32_t device, uint32_t track, unsigned width,
+                         struct sheng_render_mode dry) {
+  CHECK(!route(device));
+  struct sheng_spatial_status state = snapshot();
+  CHECK(state.device == device && !state.requested_max && !state.stream_cap &&
+        !state.flags);
+  query(SHENG_SPATIAL_PARAM_RENDER_MODE, &dry, sizeof(dry));
+  CHECK(!tracks(
+      &track,
+      1)); // Sending fresh metadata alone must never restart wet processing.
+  check_dry_pcm(width, false);
+}
+
+static void replay_bt(const char *file, uint32_t device, unsigned mask,
+                      unsigned cap) {
+  CHECK(device == AUDIO_DEVICE_OUT_BLUETOOTH_A2DP ||
+        device == AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES ||
+        device == AUDIO_DEVICE_OUT_BLE_HEADSET);
+  unsigned width = __builtin_popcount(mask);
+  uint32_t track = track_for_cap(cap);
+  const size_t frames = (width + 14) * 480;
+  float *reference = calloc(frames * 2, sizeof(float));
+  FILE *f = fopen(file, "rb");
+  CHECK(reference && f &&
+        fread(reference, 2 * sizeof(float), frames, f) == frames &&
+        fgetc(f) == EOF && !ferror(f));
+  CHECK(!fclose(f));
+  struct sheng_render_mode dry = {1, SHENG_RENDER_DRY, snapshot().instance_id};
+  struct sheng_render_mode wet = {1, SHENG_RENDER_TUNED, dry.instance_id};
+  struct sheng_spatial_tuning tune = {0, 16, 0.f, 1}, speaker = {0, 8, -9.f, 1};
+  CHECK(!route(device) && !level(1) && !status(EFFECT_CMD_ENABLE, NULL, 0));
+  CHECK(!tracks(&track, 1));
+  CHECK(tuning(&speaker, sizeof(speaker)) == -ENOTSUP);
+  check_dry_pcm(width, false);
+  for (unsigned pass = 0; pass < 2; ++pass) {
+    CHECK(!tuning(&tune, sizeof(tune)));
+    query(SHENG_SPATIAL_PARAM_RENDER_MODE, &wet, sizeof(wet));
+    struct sheng_spatial_status state = snapshot();
+    CHECK(state.device == device && state.flags == SHENG_STATUS_ACTIVE &&
+          state.mixer_mask == mask && state.requested_max == cap &&
+          state.stream_cap == (cap < width ? cap : width));
+    CHECK(state.index == 16 && state.db == 0.f && state.bank == 1);
+    compare_bt_frames(reference, frames - (pass ? 137 : 0), width);
+    CHECK(!set_mode(dry));
+    CHECK(!status(EFFECT_CMD_ENABLE, NULL, 0) && !level(1) &&
+          !tracks(&track, 1));
+    check_dry_pcm(width, false);
+  }
+  free(reference);
+
+  // Clear with audible wet history and a partially filled donor block.
+  CHECK(!tuning(&tune, sizeof(tune)) &&
+        snapshot().flags == SHENG_STATUS_ACTIVE);
+  float signal[480 * 12], stereo[480 * 2];
+  uint32_t rng = 0x198001u;
+  bool heard = false;
+  for (unsigned block = 0; block < 4; ++block) {
+    size_t n = block == 3 ? 97 : 480;
+    for (size_t i = 0; i < n; ++i)
+      for (unsigned ch = 0; ch < width; ++ch)
+        signal[i * width + ch] =
+            bt_input(480 + block * 480 + i, ch, width, &rng);
+    audio_buffer_t in = {.frameCount = n, .f32 = signal},
+                   out = {.frameCount = n, .f32 = stereo};
+    CHECK(!(*h)->process(h, &in, &out));
+    for (size_t i = 0; i < 2 * n; ++i)
+      heard |= stereo[i] != 0.f;
+  }
+  CHECK(heard);
+  CHECK(!set_mode(dry));
+  query(SHENG_SPATIAL_PARAM_RENDER_MODE, &dry, sizeof(dry));
+  CHECK(snapshot().requested_max == cap);
+  check_dry_pcm(width, false);
+  CHECK(!tuning(&tune, sizeof(tune)) &&
+        snapshot().flags == SHENG_STATUS_ACTIVE);
+  uint32_t other = device == AUDIO_DEVICE_OUT_BLE_HEADSET
+                       ? AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES
+                       : AUDIO_DEVICE_OUT_BLE_HEADSET;
+  bt_dry_route(other, track, width, dry);
+  CHECK(!tuning(&tune, sizeof(tune)) &&
+        snapshot().flags == SHENG_STATUS_ACTIVE);
+  bt_dry_route(AUDIO_DEVICE_OUT_SPEAKER, track, width, dry);
+  CHECK(!tuning(&speaker, sizeof(speaker)) &&
+        snapshot().flags == SHENG_STATUS_ACTIVE);
+  bt_dry_route(device, track, width, dry);
+}
 int main(int argc, char **argv) {
-  CHECK(argc == 5 || argc == 8 || argc == 9);
+  bool bt = argc == 7 && !strcmp(argv[4], "bt");
+  CHECK(bt || ((argc == 5 || argc == 8 || argc == 9) &&
+               (!strcmp(argv[4], "write") || !strcmp(argv[4], "inplace") ||
+                !strcmp(argv[4], "add"))));
   void *so = dlopen(argv[1], RTLD_NOW);
   if (!so)
     fprintf(stderr, "%s\n", dlerror());
@@ -231,7 +406,10 @@ int main(int argc, char **argv) {
   CHECK(!lib->create_effect(&uuid, AUDIO_SESSION_OUTPUT_STAGE, 1, &h));
   CHECK(!status(EFFECT_CMD_INIT, NULL, 0));
   query(SPATIALIZER_PARAM_SUPPORTED_LEVELS, (uint8_t[]){2, 0, 1}, 3);
-  query(SPATIALIZER_PARAM_SUPPORTED_SPATIALIZATION_MODES, (uint8_t[]){1, 1}, 2);
+  query(SPATIALIZER_PARAM_SUPPORTED_SPATIALIZATION_MODES,
+        (uint8_t[]){2, SPATIALIZATION_MODE_TRANSAURAL,
+                    SPATIALIZATION_MODE_BINAURAL},
+        3);
   query(SPATIALIZER_PARAM_SUPPORTED_CHANNEL_MASKS,
         (uint32_t[]){4, 3, 0x3f, 0x63f, 0x2d63f}, 20);
   query(SPATIALIZER_PARAM_HEADTRACKING_SUPPORTED, (uint8_t[]){0}, 1);
@@ -276,6 +454,19 @@ int main(int argc, char **argv) {
   CHECK(status(EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg)) == -EINVAL);
   cfg.inputCfg.channels = mask;
   CHECK(!status(EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg)));
+  if (bt) {
+    char *end;
+    unsigned long device = strtoul(argv[5], &end, 10);
+    CHECK(*argv[5] && !*end && device <= UINT32_MAX);
+    unsigned long cap = strtoul(argv[6], &end, 10);
+    CHECK(*argv[6] && !*end && cap <= 12);
+    replay_bt(argv[2], device, mask, cap);
+    CHECK(!lib->release_effect(h) && !dlclose(so));
+    printf("PASS bt device=%#lx mask=%#x cap=%lu frames=%u partial=%u "
+           "latency=480\n",
+           device, mask, cap, (width + 14) * 480, (width + 14) * 480 - 137);
+    return 0;
+  }
   struct sheng_spatial_tuning tune = {width, 8, -9, 1};
   if (argc >= 8) {
     tune.cap = strtoul(argv[5], NULL, 10);
@@ -285,8 +476,7 @@ int main(int argc, char **argv) {
       tune.bank = strtoul(argv[8], NULL, 10);
   }
   unsigned request = tune.cap;
-  uint32_t track = (uint32_t[]){
-      [2] = 3, [4] = 0x33, [6] = 0x3f, [8] = 0x63f, [12] = 0x2d63f}[request];
+  uint32_t track = track_for_cap(request);
   tune.cap = 0;
   CHECK(tuning(&tune, sizeof(tune)) == -ENOTSUP);
   uint32_t inputDevice = AUDIO_DEVICE_IN_BUILTIN_MIC;
@@ -533,7 +723,7 @@ int main(int argc, char **argv) {
   pending();
   CHECK(!tracks(&track, 1));
   query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){1}, 1);
-  CHECK(route(AUDIO_DEVICE_OUT_BLUETOOTH_A2DP) == -ENOTSUP);
+  CHECK(route(AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER) == -ENOTSUP);
   pending(); // During route teardown only the neutral mix is permitted.
   struct sheng_spatial_status end = snapshot();
   CHECK(end.instance_id == start.instance_id && end.wet_frames == frames &&
