@@ -566,5 +566,6 @@ PRODUCT_PACKAGES += \
     sheng-histend \
     sheng-histen-runtime
 
-# Session-zero speaker correction selected by ShengDolby.
+# ShengDolby selects the ViPER insert for the active media output.
 PRODUCT_PACKAGES += libsheng_viper_re
+$(call inherit-product, device/xiaomi/sheng/interfaces/compat/viper/cure-product.mk)
