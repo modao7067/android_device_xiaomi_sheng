@@ -36,6 +36,8 @@ public final class AtmosActivity extends Activity {
             R.string.music_description, R.string.voice_description, R.string.custom_description};
     private AtmosApplication controller;
     private MonetSwitch dialog;
+    // UI-only row until a Bose implementation and configuration have been verified.
+    private static final int BOSE_UNAVAILABLE = -2;
     private static final int[] EFFECT_TITLES = {R.string.effect_off, R.string.effect_xiaomi,
             R.string.effect_harman, R.string.app_name, R.string.effect_oreality, R.string.effect_histen};
     private TextView effectValue;
@@ -355,7 +357,7 @@ public final class AtmosActivity extends Activity {
     }
 
     private void showEffects() {
-        int[] order = {MiSoundAudition.DOLBY, MiSoundAudition.XIAOMI, MiSoundAudition.HARMAN, MiSoundAudition.OREALITY, MiSoundAudition.HISTEN, MiSoundAudition.OFF};
+        int[] order = {MiSoundAudition.DOLBY, MiSoundAudition.XIAOMI, MiSoundAudition.HARMAN, MiSoundAudition.OREALITY, MiSoundAudition.HISTEN, BOSE_UNAVAILABLE, MiSoundAudition.OFF};
         String[] names = new String[order.length];
         pickerHint = controller.oRealityRouteHint();
         pickerHistenHint = controller.histenRouteHint();
@@ -363,6 +365,11 @@ public final class AtmosActivity extends Activity {
         int checked = -1;
         boolean[] unavailable = new boolean[order.length];
         for (int i = 0; i < order.length; i++) {
+            if (order[i] == BOSE_UNAVAILABLE) {
+                names[i] = getString(R.string.effect_picker_unavailable, getString(R.string.effect_bose));
+                unavailable[i] = true;
+                continue;
+            }
             names[i] = getString(EFFECT_TITLES[order[i]]);
             int hint = 0;
             if (order[i] == MiSoundAudition.HARMAN)
