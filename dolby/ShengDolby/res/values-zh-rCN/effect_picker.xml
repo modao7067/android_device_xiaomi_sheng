@@ -5,7 +5,6 @@
     <string name="dolby_tone">杜比音色</string>
     <string name="effect_picker_next">›</string>
     <string name="effect_picker_speaker">%1$s · 请切换到平板扬声器或受支持的耳机</string>
-    <string name="effect_histen">华为音效</string>
     <string name="effect_viper">蝰蛇音效</string>
     <string name="effect_picker_speaker_only">%1$s · 请切换到平板扬声器</string>
     <string name="histen_speaker_only">%1$s · 请切换到平板扬声器</string>
