@@ -28,6 +28,8 @@ final class OppoSpatial {
     private final AudioManager audio;
     private final Context context;
     private final Handler worker;
+    private final Runnable enrollmentChanged;
+    private String lastOwnedKey;
     private final AudioAttributes media;
 
     private final Runnable poll = this::observe;
@@ -47,7 +49,8 @@ final class OppoSpatial {
 
     volatile String summary = "";
 
-    OppoSpatial(Context context, Handler worker, AudioAttributes media, SharedPreferences prefs) {
+    OppoSpatial(Context context, Handler worker, AudioAttributes media, SharedPreferences prefs, Runnable enrollmentChanged) {
+        this.enrollmentChanged = enrollmentChanged;
         this.context = context;
         this.worker = worker;
         this.media = media;
@@ -119,6 +122,45 @@ final class OppoSpatial {
         } catch (RuntimeException error) { Log.w("ShengDolby", "Spatial route capability", error); }
     }
 
+    String currentHeadphoneKey() {
+        var device = mediaEndpoint();
+        return device == null ? null : SpatialHeadphones.key(device.getInternalType(), device.getAddress());
+    }
+
+    // Admission to the picker can use our enrollment receipt. Activation must wait for release.
+    String boseExitEndpoint() {
+        if (!selected || endpoint == null || selectedKey == null || !selectedKey.equals(requestKey)
+                || !headphones.ownsMember(endpoint) || !stillRouted()) return null;
+        return renderCanExit(selectedKey, false) ? selectedKey : null;
+    }
+
+    private boolean renderCanExit(String key, boolean requireDry) {
+        int io = spatializer.getOutput();
+        if (io <= 0) return !headphones.hasWetReceipt();
+        var status = readStatus(spatializer, io);
+        if (status.device != endpoint.getInternalType()) return false;
+        int mode = headphones.mode(status.instance);
+        return spatializer.getOutput() == io && BoseSpatialExit.canReleaseRender(mode,
+                headphones.ownsWet(key, status.instance), requireDry);
+    }
+
+    boolean prepareBoseExit(String key) {
+        route();
+        // Keep the enrollment until DRY is acknowledged on the still-routed output.
+        return key.equals(boseExitEndpoint()) && headphones.clearWet() && stillRouted()
+                && renderCanExit(key, true);
+    }
+
+    boolean headphoneCleanupPending() { return headphones.hasWork(); }
+
+    private void publishEnrollment() {
+        String key = selected && endpoint != null && headphones.ownsMember(endpoint) ? selectedKey : null;
+        if (!java.util.Objects.equals(lastOwnedKey, key)) {
+            lastOwnedKey = key;
+            enrollmentChanged.run();
+        }
+    }
+
     void select() {
         if (selected && selectedKey != null && selectedKey.equals(requestKey)) return;
         if (selected) stop();
@@ -133,6 +175,7 @@ final class OppoSpatial {
         worker.removeCallbacks(poll);
         release();
         summary = "";
+        publishEnrollment();
     }
 
     private void release() {
@@ -269,6 +312,7 @@ final class OppoSpatial {
             lastObservation = message;
         }
         summary = message;
+        publishEnrollment();
         worker.postDelayed(poll, appliedOutput == null ? 2000 : 750);
     }
 }

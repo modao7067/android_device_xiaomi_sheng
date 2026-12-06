@@ -69,6 +69,11 @@ final class SpatialHeadphoneControl implements SpatialHeadphones.RenderControl {
         };
     }
 
+    boolean ownsMember(AudioDeviceAttributes d) {
+        return SpatialHeadphones.sameEndpoint(d.getInternalType(), d.getAddress(),
+                prefs.getInt(MEMBER_TYPE, 0), prefs.getString(MEMBER_ADDR, ""));
+    }
+
     boolean acquire(AudioDeviceAttributes d) {
         int owned = prefs.getInt(MEMBER_TYPE, 0);
         if (owned != 0 && (owned != d.getInternalType() || !d.getAddress().equals(prefs.getString(MEMBER_ADDR, "")))) {
@@ -122,5 +127,7 @@ final class SpatialHeadphoneControl implements SpatialHeadphones.RenderControl {
         return prefs.edit().remove(WET_BOOT).remove(WET).remove(WET_ROUTE).commit();
     }
 
-    boolean hasWork() { return prefs.contains(WET) || prefs.contains(MEMBER_TYPE); }
+    boolean hasWetReceipt() { return prefs.contains(WET); }
+
+    boolean hasWork() { return hasWetReceipt() || prefs.contains(MEMBER_TYPE); }
 }

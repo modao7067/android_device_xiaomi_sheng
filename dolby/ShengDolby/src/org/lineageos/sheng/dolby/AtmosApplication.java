@@ -110,6 +110,8 @@ public final class AtmosApplication extends ContextWrapper {
   private final BoseHeadphones boseHeadphones;
   private int desiredBosePort;
   private volatile int verifiedBosePort;
+  private volatile String offeredBoseExit;
+  private BoseSpatialExit boseExit;
   private int desiredBoseProgram;
   private volatile int verifiedBoseProgram;
   private volatile int boseRouteHint = R.string.effect_picker_unavailable;
@@ -150,6 +152,11 @@ public final class AtmosApplication extends ContextWrapper {
 
   private void onAudioServerDeath() {
     spatial.stop();
+    if (boseExit != null) {
+      boseExit = null;
+      desiredEffect = committedEffect;
+    }
+    offeredBoseExit = null;
     spatial.registry(null);
     audioServer = null;
     try { routedEffect.serverDied(); }
@@ -192,7 +199,7 @@ public final class AtmosApplication extends ContextWrapper {
     HandlerThread thread = new HandlerThread("ShengAtmos");
     thread.start();
     worker = new Handler(thread.getLooper());
-    spatial = new OppoSpatial(this, worker, MEDIA, preferences);
+    spatial = new OppoSpatial(this, worker, MEDIA, preferences, () -> updateBoseOffer(mediaOutputType()));
     routedEffect = new RoutedEffect(this::availableImplementation, () -> hvsEndpoint, () -> cureEndpoint,
         key -> {
           int strength = preferences.getInt(key, ViperCure.DEFAULT);
@@ -242,6 +249,17 @@ public final class AtmosApplication extends ContextWrapper {
       }
     }, new android.content.IntentFilter(AudioManager.VOLUME_CHANGED_ACTION), null, worker, Context.RECEIVER_NOT_EXPORTED);
     worker.post(() -> {
+      try {
+        getSystemService(AudioManager.class).getSpatializer().addOnSpatializerStateChangedListener(worker::post,
+            new android.media.Spatializer.OnSpatializerStateChangedListener() {
+              @Override public void onSpatializerEnabledChanged(android.media.Spatializer s, boolean enabled) {
+                updateBoseOffer(mediaOutputType());
+              }
+              @Override public void onSpatializerAvailableChanged(android.media.Spatializer s, boolean available) {
+                updateBoseOffer(mediaOutputType());
+              }
+            });
+      } catch (RuntimeException unavailable) { Log.w("ShengDolby", "Spatializer state listener", unavailable); }
       try {
         getSystemService(AudioManager.class).addOnDevicesForAttributesChangedListener(
             MEDIA, worker::post, (attributes, devices) -> {
@@ -409,7 +427,7 @@ public final class AtmosApplication extends ContextWrapper {
     histenRouteHint = histen != null ? 0 : output == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
         || output == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || !(histenRegistered || hvsRegistered)
         ? R.string.effect_picker_unavailable : R.string.effect_picker_speaker;
-    boseRouteHint = bosePort(output) >= 0 ? 0 : R.string.effect_picker_unavailable;
+    updateBoseOffer(output);
     UUID viper = ViperCure.target(output, viperRegistered, cureRegistered, cureEndpoint);
     viperRouteHint = viper != null ? 0 : cureRegistered && output != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
         ? R.string.effect_picker_speaker : speakerOnlyHint(viperRegistered, output);
@@ -418,13 +436,27 @@ public final class AtmosApplication extends ContextWrapper {
     return mode == EFFECT_OREALITY && oppoAvailable ? oppo : null;
   }
 
+  private void updateBoseOffer(int output) {
+    String key = null;
+    int port = bosePort(output);
+    if (desiredEffect == EFFECT_OREALITY && BoseHeadphones.port(output) > 0 && effect != null && effect.hasControl()) {
+      try {
+        key = spatial.boseExitEndpoint();
+        if (key != null && !BoseHeadphones.available(effect, BoseHeadphones.port(output), true)) key = null;
+      } catch (RuntimeException unavailable) { key = null; }
+    }
+    offeredBoseExit = key;
+    boseRouteHint = port >= 0 || key != null ? 0 : R.string.effect_picker_unavailable;
+  }
+
   private int bosePort(int output) {
     if (effect == null || !effect.hasControl()) return -1;
     int port = BoseHeadphones.port(output);
-    if (port <= 0) return port;
+    if (port <= 0) return boseExit == null ? port : -1;
     try {
       var spatializer = getSystemService(AudioManager.class).getSpatializer();
       if (spatializer.isEnabled() && spatializer.isAvailable()) return -1;
+      if (boseExit != null && !boseExit.endpoint.equals(spatial.currentHeadphoneKey())) return -1;
       return BoseHeadphones.available(effect, port) ? port : -1;
     } catch (RuntimeException unavailable) {
       return -1;
@@ -585,15 +617,39 @@ public final class AtmosApplication extends ContextWrapper {
 
   public synchronized void setSelectedEffect(int mode) {
     if (!supported(mode)) return;
+    String exitKey = mode == EFFECT_BOSE ? offeredBoseExit : null;
     long generation = ++requestGeneration;
     worker.post(
         () -> {
           if (generation != requestGeneration) return;
           workerGeneration = generation;
+          boseExit = null;
+          if (mode == EFFECT_BOSE && !beginBoseSelection(exitKey, generation)) {
+            applyEffect();
+            return;
+          }
           desiredEffect = mode;
           invalidate(false);
           applyEffect();
         });
+  }
+
+  private boolean beginBoseSelection(String offeredKey, long generation) {
+    try {
+      int output = mediaOutputType();
+      spatial.route();
+      String owned = desiredEffect == EFFECT_OREALITY ? spatial.boseExitEndpoint() : null;
+      if (offeredKey != null && !offeredKey.equals(owned)) return false;
+      if (owned == null) return bosePort(output) >= 0;
+      if (effect == null || !effect.hasControl()
+          || !BoseHeadphones.available(effect, BoseHeadphones.port(output), true)
+          || !spatial.prepareBoseExit(owned)) return false;
+      boseExit = new BoseSpatialExit(owned, generation, SystemClock.elapsedRealtime());
+      return true;
+    } catch (RuntimeException unavailable) {
+      Log.w("ShengDolby", "Unable to verify Bose headphone exit", unavailable);
+      return false;
+    }
   }
 
   public void setProfile(int profile) {
@@ -1029,6 +1085,7 @@ public final class AtmosApplication extends ContextWrapper {
   private static boolean usesDap(int selection) { return selection == EFFECT_DOLBY || selection == EFFECT_BOSE; }
   private void applyMode(int selection) {
     int port = selection == EFFECT_BOSE ? bosePort(mediaOutputType()) : -1;
+    if (selection == EFFECT_BOSE && port < 0) throw new IllegalStateException("Bose route changed");
     boseHeadphones.releaseExcept(effect, port);
     if (port != 0) bose.restore(effect);
     if (!isRouted(selection)) routedEffect.stop();
@@ -1040,7 +1097,6 @@ public final class AtmosApplication extends ContextWrapper {
       setMiSoundEnabled(false);
       setDolbyEnabled(usesDap(selection));
       if (selection == EFFECT_BOSE) {
-        if (port < 0) throw new IllegalStateException("Bose route changed");
         if (desiredBosePort != port) {
           desiredBosePort = port;
           desiredBoseProgram = preferences.getInt(boseProgramKey(port), 0);
@@ -1086,11 +1142,13 @@ public final class AtmosApplication extends ContextWrapper {
   }
 
   private boolean unavailable(int selection, UUID target) {
-    return (selection == EFFECT_BOSE && boseRouteHint != 0) || (isRouted(selection) && target == null);
+    return (selection == EFFECT_BOSE && bosePort(mediaOutputType()) < 0) || (isRouted(selection) && target == null);
   }
   private void applyEffect() {
     worker.removeCallbacks(reconcile);
     if (workerGeneration != requestGeneration) return;
+    if (boseExit != null && boseExit.generation != workerGeneration) boseExit = null;
+    long retryDelay = 0;
     try {
       IBinder current = ServiceManager.checkService("media.audio_flinger");
       if (current == null || !current.isBinderAlive())
@@ -1105,13 +1163,22 @@ public final class AtmosApplication extends ContextWrapper {
       }
       refreshRoutedRegistry();
       UUID target = availableImplementation(desiredEffect);
+      if (boseExit != null) {
+        spatial.refresh(); // AudioService persists the disabled membership asynchronously.
+        var step = boseExit.next(requestGeneration, spatial.currentHeadphoneKey(),
+            !spatial.headphoneCleanupPending(), bosePort(mediaOutputType()) > 0, SystemClock.elapsedRealtime());
+        if (step == BoseSpatialExit.Step.WAIT) { retryDelay = 150; return; }
+        if (step == BoseSpatialExit.Step.CANCEL) throw new IllegalStateException("Spatial headphone exit changed or timed out");
+      }
       boolean rejected = unavailable(desiredEffect, target) && desiredEffect != committedEffect;
       if (rejected) {
         desiredEffect = committedEffect;
         target = availableImplementation(desiredEffect);
       }
       switchAndVerify(unavailable(desiredEffect, target) ? EFFECT_OFF : desiredEffect, rejected);
+      boseExit = null;
     } catch (android.os.RemoteException | RuntimeException failure) {
+      boseExit = null;
       try { routedEffect.stop(); }
       catch (RuntimeException cleanup) { failure.addSuppressed(cleanup); }
       try { if (effect != null) boseHeadphones.releaseExcept(effect, -1); }
@@ -1135,7 +1202,7 @@ public final class AtmosApplication extends ContextWrapper {
       }
     } finally {
       worker.removeCallbacks(reconcile);
-      worker.postDelayed(reconcile, state.ready && !state.failed ? 30000 : 2000);
+      worker.postDelayed(reconcile, retryDelay > 0 ? retryDelay : state.ready && !state.failed ? 30000 : 2000);
     }
   }
 }

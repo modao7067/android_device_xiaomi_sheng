@@ -50,11 +50,15 @@ final class BoseHeadphones {
     }
 
     static boolean available(AudioEffect e, int port) {
+        return available(e, port, false);
+    }
+
+    static boolean available(AudioEffect e, int port, boolean leavingSpatial) {
         if (port < 3 || port > 5) return false;
         List<String> names = Arrays.asList(tuning(e, port, 1).split("\\s+"));
         String selected = tuning(e, port, 4);
         return names.containsAll(Arrays.asList(DEFAULT[port - 3], BASS, VOICE, selected))
-                && selected.matches("[A-Za-z0-9_]+") && !selected.contains("spatial")
+                && selected.matches("[A-Za-z0-9_]+") && (leavingSpatial || !selected.contains("spatial"))
                 && "Bose_Bass".equals(text(e, (9 << 16) | 6, 32))
                 && "Bose_Loudness".equals(text(e, (10 << 16) | 6, 32));
     }
