@@ -43,7 +43,7 @@ final class OppoSpatial {
     private final SpatialSpeakerEnrollment enrollment;
     private long nextTuningAttempt;
     private long attachBy;
-    volatile int hint = R.string.effect_picker_unavailable;
+    volatile int hint = R.string.spatial_route;
 
     volatile String summary = "";
 
@@ -77,7 +77,7 @@ final class OppoSpatial {
 
     void registry(AudioEffect.Descriptor[] all) {
         registered = false;
-        if (all == null) hint = R.string.effect_picker_unavailable;
+        if (all == null && endpoint != null) hint = R.string.effect_picker_unavailable;
         if (all != null) for (var d : all) if (TYPE.equals(d.type)) {
             registered = IMPL.equals(d.uuid); // Native Spatializer creates the first descriptor of this type.
             break;
@@ -106,15 +106,15 @@ final class OppoSpatial {
         hint = R.string.effect_picker_unavailable;
         endpoint = null;
         requestKey = null;
-        if (!registered) return;
         try {
             endpoint = mediaEndpoint();
             if (endpoint == null) { hint = R.string.spatial_route; return; }
+            if (!registered) return;
             requestKey = SpatialHeadphones.key(endpoint.getInternalType(), endpoint.getAddress());
             if (!spatializer.isAvailableForDevice(endpoint) || !spatializer.canBeSpatialized(media, FIVE_ONE)) return;
-            int io = spatializer.getOutput();
-            // canBeSpatialized checks binaural support on the current route, including while idle.
-            if (io > 0 && !headphones.binaural()) return;
+            // A compatible idle route can have no native Spatializer handle yet.
+            // Validate its render mode once playback has attached an output.
+            if (spatializer.isEnabled() && spatializer.getOutput() > 0 && !headphones.binaural()) return;
             hint = 0;
         } catch (RuntimeException error) { Log.w("ShengDolby", "Spatial route capability", error); }
     }
