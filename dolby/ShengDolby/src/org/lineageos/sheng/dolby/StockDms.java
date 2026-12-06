@@ -45,6 +45,22 @@ final class StockDms {
     static int[] getParameter(AudioEffect effect, int profile, int parameter) {
         return read(effect, 1, profile, parameter, parameter == GAINS ? 20 : 1);
     }
+    // Stock port table: internal_speaker, hdmi, miracast, headphone, bluetooth, usb, other.
+    static int getPortScalar(AudioEffect effect, int profile, int port, int parameter) {
+        checkPortScalar(profile, port, parameter);
+        return read(effect, 2, (profile << 4) | port, parameter, 1)[0];
+    }
+    static void setSpeakerScalar(AudioEffect effect, int profile, int parameter, int value) {
+        checkPortScalar(profile, 0, parameter);
+        int max = parameter == IEQ ? 3 : parameter == DIALOG ? 1 : 16;
+        if (value < 0 || value > max) throw new IllegalArgumentException("Invalid speaker scalar");
+        send(effect, 2, profile, 0, parameter, value);
+    }
+    private static void checkPortScalar(int profile, int port, int parameter) {
+        if (profile < 0 || profile > 8 || port < 0 || port > 6
+                || (parameter != IEQ && parameter != DIALOG && parameter != DIALOG_AMOUNT))
+            throw new IllegalArgumentException("Unsupported DMS endpoint scalar");
+    }
     static void setParameter(AudioEffect effect, int profile, int parameter, int... data) {
         if (parameter == GAINS) {
             if (data.length != 20) throw new IllegalArgumentException("GEQ requires 20 bands");
