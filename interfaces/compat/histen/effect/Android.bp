@@ -4,6 +4,8 @@ cc_library_shared {
     compile_multilib: "64",
     relative_install_path: "soundfx",
     srcs: ["effect.c", "transport.c"],
+    ldflags: ["-Wl,-rpath,$ORIGIN"],
+    shared_libs: ["libdl"],
     header_libs: ["libhardware_headers"],
     cflags: ["-Wall", "-Wextra", "-Werror", "-fvisibility=hidden"],
 }

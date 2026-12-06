@@ -1,4 +1,6 @@
 #include "transport.h"
+#include "../direct/direct.h"
+#include <dlfcn.h>
 #include <errno.h>
 #include <poll.h>
 #include <stddef.h>
@@ -137,13 +139,54 @@ static bool exchange(Transport *t, int fd, Packet *p, int64_t deadline) {
   return transfer(t, fd, p->pcm, true, deadline) &&
          transfer(t, fd, p->pcm, false, deadline);
 }
+// Only the worker owns the library handle and renderer state. The presence of
+// the adapter in the effect host's linker namespace opts this instance in.
+_Static_assert(BLOCK == (int)SHENG_HISTEN_BLOCK && WORDS == BLOCK * SHENG_HISTEN_CHANNELS,
+               "direct PCM contract");
+typedef struct {
+  void *library;
+  struct sheng_histen_direct *instance;
+  __typeof__(&sheng_histen_direct_process) process;
+  __typeof__(&sheng_histen_direct_close) close;
+} Direct;
+
+static void direct_close(Direct *d) {
+  if (d->instance)
+    d->close(d->instance);
+  if (d->library)
+    dlclose(d->library);
+  *d = (Direct){0};
+}
+
+static bool direct_open(Direct *d) {
+  d->library = dlopen("libsheng_histen_direct.so", RTLD_NOW | RTLD_LOCAL);
+  if (!d->library)
+    return false;
+  __typeof__(&sheng_histen_direct_open) open = dlsym(d->library, "sheng_histen_direct_open");
+  d->process = dlsym(d->library, "sheng_histen_direct_process");
+  d->close = dlsym(d->library, "sheng_histen_direct_close");
+  if (open && d->process && d->close && !open(&d->instance) && d->instance)
+    return true;
+  direct_close(d);
+  return false;
+}
+
+static bool render(Transport *t, Direct *d, int fd, Packet *p, int64_t deadline) {
+  if (d->instance)
+    return d->process(d->instance, p->pcm, p->pcm) == 0;
+  return fd >= 0 && exchange(t, fd, p, deadline);
+}
 static void *worker(void *arg) {
   Transport *t = arg;
+  bool try_direct = true;
   while (!atomic_load(&t->stopping)) {
+    Direct d = {0};
+    try_direct = try_direct && direct_open(&d);
     int64_t deadline = millis() + COLD_MS;
-    int fd = connect_peer(t, deadline);
+    int fd = try_direct ? -1 : connect_peer(t, deadline);
     Packet p = {0}; // One ordinary silent PCM block primes the new renderer.
-    if (fd >= 0 && exchange(t, fd, &p, deadline)) {
+    bool healthy = render(t, &d, fd, &p, deadline);
+    if (healthy) {
       while (front(&t->requests))
         pop(&t->requests);
       atomic_store(&t->ready, true);
@@ -162,12 +205,21 @@ static void *worker(void *arg) {
           break;
         first = false;
         next = p.seq + 1;
-        if (!exchange(t, fd, &p, millis() + HOT_MS))
+        healthy = render(t, &d, fd, &p, millis() + HOT_MS);
+        if (!healthy)
           break;
         push(&t->replies, p.seq, p.pcm);
       }
     }
     atomic_store(&t->ready, false);
+    if (d.library) {
+      direct_close(&d);
+      // A sequence gap needs a fresh renderer. An ABI error switches this
+      // worker to the existing socket backend until the next activation.
+      if (!healthy)
+        try_direct = false;
+      continue;
+    }
     if (fd >= 0)
       close(fd);
     int64_t retry = millis() + RETRY_MS;
