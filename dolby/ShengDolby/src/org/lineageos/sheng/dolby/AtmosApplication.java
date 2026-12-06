@@ -216,7 +216,10 @@ public final class AtmosApplication extends ContextWrapper {
     if (!monitoringRoute) return AudioDeviceInfo.TYPE_UNKNOWN;
     try {
       var outputs = getSystemService(AudioManager.class).getDevicesForAttributes(MEDIA);
-      if (outputs.size() == 1) return outputs.get(0).getType();
+      if (outputs.size() == 1) {
+        var device = outputs.get(0);
+        return OReality.mediaEndpointType(device.getType(), device.getInternalType());
+      }
     } catch (RuntimeException error) {
       Log.w("ShengDolby", "Unable to read media route", error);
     }
