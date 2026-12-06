@@ -4,4 +4,6 @@
     <string name="effect_picker_unavailable">%1$s · Unavailable</string>
     <string name="dolby_tone">Dolby tone</string>
     <string name="effect_picker_next">›</string>
+    <string name="effect_picker_headphones">%1$s · Connect compatible headphones</string>
+    <string name="effect_oreality" translatable="false">OReality</string>
 </resources>

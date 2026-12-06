@@ -37,7 +37,7 @@ public final class AtmosActivity extends Activity {
     private AtmosApplication controller;
     private MonetSwitch dialog;
     private static final int[] EFFECT_TITLES = {R.string.effect_off, R.string.effect_xiaomi,
-            R.string.effect_harman, R.string.app_name};
+            R.string.effect_harman, R.string.app_name, R.string.effect_oreality};
     private TextView effectValue;
     private android.app.Dialog selectionPage;
     private int checkedEffect = MiSoundAudition.UNKNOWN;
@@ -130,11 +130,11 @@ public final class AtmosActivity extends Activity {
         if (selected < 0) return;
         String[] labels = new String[SCENE_IDS.length];
         for (int i = 0; i < labels.length; i++) labels[i] = getString(SCENE_LABELS[i]);
-        openChoices(R.string.sound_mode, labels, selected, -1, i -> controller.setSpeakerScene(SCENE_IDS[i]));
+        openChoices(R.string.sound_mode, labels, selected, null, i -> controller.setSpeakerScene(SCENE_IDS[i]));
     }
     private void showToneDialog() {
         String[] labels = getResources().getStringArray(R.array.tone_labels);
-        openChoices(R.string.dolby_tone, labels, controller.getState().ieq, -1,
+        openChoices(R.string.dolby_tone, labels, controller.getState().ieq, null,
                 index -> controller.setParameter(StockDms.IEQ, index));
     }
     TextView text(int resource, int size, boolean bold) {
@@ -347,20 +347,26 @@ public final class AtmosActivity extends Activity {
     }
 
     private void showEffects() {
-        int[] order = {MiSoundAudition.DOLBY, MiSoundAudition.XIAOMI, MiSoundAudition.HARMAN, MiSoundAudition.OFF};
+        int[] order = {MiSoundAudition.DOLBY, MiSoundAudition.XIAOMI, MiSoundAudition.HARMAN, MiSoundAudition.OREALITY, MiSoundAudition.OFF};
         String[] names = new String[order.length];
         int checked = -1;
+        boolean[] unavailable = new boolean[order.length];
         for (int i = 0; i < order.length; i++) {
             names[i] = getString(EFFECT_TITLES[order[i]]);
-            if (order[i] == MiSoundAudition.HARMAN) names[i] = getString(R.string.effect_picker_unavailable, names[i]);
+            int hint = 0;
+            if (order[i] == MiSoundAudition.HARMAN || (order[i] == MiSoundAudition.OREALITY && !controller.hasOReality()))
+                hint = R.string.effect_picker_unavailable;
+            else if (order[i] == MiSoundAudition.OREALITY && !controller.hasHeadphoneRoute())
+                hint = R.string.effect_picker_headphones;
+            if (hint != 0) { unavailable[i] = true; names[i] = getString(hint, names[i]); }
             if (order[i] == checkedEffect) checked = i;
         }
-        openChoices(R.string.select_effect, names, checked, 2, i -> {
+        openChoices(R.string.select_effect, names, checked, unavailable, i -> {
             if (audition != null && order[i] != checkedEffect) audition.choose(order[i]);
         });
     }
 
-    private void openChoices(int title, String[] labels, int selected, int disabledIndex,
+    private void openChoices(int title, String[] labels, int selected, boolean[] unavailable,
             java.util.function.IntConsumer onChoice) {
         android.app.Dialog sheet = new android.app.Dialog(this, R.style.ShengDolbyTheme);
         selectionPage = sheet;
@@ -401,7 +407,7 @@ public final class AtmosActivity extends Activity {
             }
             row.setSelected(i == selected);
             final int choice = i;
-            if (i == disabledIndex) row.setAlpha(.55f);
+            if (unavailable != null && unavailable[i]) { row.setEnabled(false); row.setAlpha(.55f); }
             else {
                 row.setFocusable(true);
                 row.setOnClickListener(v -> { sheet.dismiss(); onChoice.accept(choice); });
