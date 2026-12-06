@@ -2,7 +2,6 @@
 <resources>
     <string name="effect_picker_label">音效</string>
     <string name="effect_picker_unavailable">%1$s · 暂不可用</string>
-    <string name="dolby_settings">杜比设置</string>
     <string name="dolby_tone">杜比音色</string>
     <string name="effect_picker_next">›</string>
 </resources>

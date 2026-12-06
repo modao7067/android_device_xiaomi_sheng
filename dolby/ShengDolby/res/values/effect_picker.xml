@@ -2,7 +2,6 @@
 <resources>
     <string name="effect_picker_label">Sound effect</string>
     <string name="effect_picker_unavailable">%1$s · Unavailable</string>
-    <string name="dolby_settings">Dolby settings</string>
     <string name="dolby_tone">Dolby tone</string>
     <string name="effect_picker_next">›</string>
 </resources>

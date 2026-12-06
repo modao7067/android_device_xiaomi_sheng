@@ -40,8 +40,6 @@ public final class AtmosActivity extends Activity {
             R.string.effect_harman, R.string.app_name};
     private TextView effectValue;
     private android.app.Dialog selectionPage;
-    private Button dolbySettings;
-    private boolean showDolbySettings;
     private int checkedEffect = MiSoundAudition.UNKNOWN;
     private TextView listenStatus;
     private MiSoundAudition audition;
@@ -197,11 +195,6 @@ public final class AtmosActivity extends Activity {
         listenStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         power.addView(listenStatus);
         createToneControls(content);
-        dolbySettings = new Button(this);
-        roundedButton(dolbySettings);
-        dolbySettings.setText(R.string.dolby_settings);
-        dolbySettings.setOnClickListener(v -> { showDolbySettings = !showDolbySettings; update(); });
-        content.addView(dolbySettings);
         LinearLayout columns = new LinearLayout(this);
         dolbyColumns = columns;
         boolean wide = width >= 840;
@@ -296,9 +289,7 @@ public final class AtmosActivity extends Activity {
     private void update() {
         AtmosApplication.State state = controller.getState(); seen = state.version; updating = true;
         boolean dolbySelected = checkedEffect == MiSoundAudition.DOLBY;
-        dolbySettings.setVisibility(dolbySelected ? View.VISIBLE : View.GONE);
-        dolbySettings.setSelected(showDolbySettings);
-        dolbyColumns.setVisibility(dolbySelected && showDolbySettings ? View.VISIBLE : View.GONE);
+        dolbyColumns.setVisibility(dolbySelected ? View.VISIBLE : View.GONE);
         systemTone.bind(currentTone());
         boolean controls = checkedEffect == MiSoundAudition.DOLBY && state.ready && state.active;
         for (int i = 0; i < modes.length; i++) {
