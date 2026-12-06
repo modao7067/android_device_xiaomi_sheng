@@ -1,0 +1,6 @@
+service vendor.sheng-histend /vendor/bin/sheng-histend
+    class hal
+    user nobody
+    group nobody
+    capabilities
+    socket sheng_histen stream 0600 audioserver audio

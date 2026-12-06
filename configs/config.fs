@@ -267,3 +267,46 @@ mode: 0771
 user: AID_MEDIA
 group: AID_MEDIA
 caps: 0
+
+# Private Histen executables and read-only stock tuning/library assets.
+[vendor/bin/sheng-histend]
+mode: 0755
+user: AID_ROOT
+group: AID_ROOT
+caps: 0
+
+[vendor/bin/sheng-histen/render]
+mode: 0755
+user: AID_ROOT
+group: AID_ROOT
+caps: 0
+
+[vendor/bin/sheng-histen/ld-musl-aarch64.so.1]
+mode: 0755
+user: AID_ROOT
+group: AID_ROOT
+caps: 0
+
+[vendor/bin/sheng-histen/sheng-histen-worker]
+mode: 0755
+user: AID_ROOT
+group: AID_ROOT
+caps: 0
+
+[vendor/bin/sheng-histen/lib/*]
+mode: 0644
+user: AID_ROOT
+group: AID_ROOT
+caps: 0
+
+[vendor/bin/sheng-histen/etc/audio/sws/*]
+mode: 0644
+user: AID_ROOT
+group: AID_ROOT
+caps: 0
+
+[vendor/bin/sheng-histen/payload.bin]
+mode: 0644
+user: AID_ROOT
+group: AID_ROOT
+caps: 0

@@ -65,3 +65,12 @@
 /vendor/bin/hw/vendor\.qti\.hardware\.display\.allocator-service-sheng u:object_r:hal_graphics_allocator_default_exec:s0
 /vendor/bin/hw/vendor\.qti\.hardware\.display\.composer-service-sheng u:object_r:hal_graphics_composer_default_exec:s0
 /vendor/bin/hw/android\.hardware\.health-service\.sheng u:object_r:hal_health_default_exec:s0
+
+# Histen private vendor service and musl runtime
+/dev/socket/sheng_histen                             u:object_r:sheng_histen_socket:s0
+/vendor/bin/sheng-histend                            u:object_r:sheng_histend_exec:s0
+/vendor/bin/sheng-histen(/.*)?                       u:object_r:sheng_histen_asset:s0
+/vendor/bin/sheng-histen/sheng-histen-worker         u:object_r:sheng_histen_worker_exec:s0
+/vendor/bin/sheng-histen/render                      u:object_r:sheng_histen_render_exec:s0
+/vendor/bin/sheng-histen/ld-musl-aarch64\.so\.1      u:object_r:sheng_histen_lib:s0
+/vendor/bin/sheng-histen/lib/[^/]+\.so               u:object_r:sheng_histen_lib:s0

@@ -551,3 +551,6 @@ PRODUCT_COPY_FILES += \
 
 # Keep the QTI RGB service with its default-OFF output gate; no Settings control.
 PRODUCT_PACKAGES += vendor.qti.hardware.lights-service.sheng
+
+# Stock Histen stream renderer and its verified private musl bundle.
+PRODUCT_PACKAGES += sheng-histend sheng-histen-runtime

@@ -1,0 +1,79 @@
+cc_defaults {
+    name: "sheng_histen_service_defaults",
+    vendor: true,
+    compile_multilib: "64",
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+}
+
+cc_binary {
+    name: "sheng-histend",
+    defaults: ["sheng_histen_service_defaults"],
+    srcs: ["server.c"],
+    init_rc: ["sheng-histend.rc"],
+    required: ["sheng-histen-worker"],
+}
+
+cc_binary {
+    name: "sheng-histen-worker",
+    defaults: ["sheng_histen_service_defaults"],
+    relative_install_path: "sheng-histen",
+    srcs: ["worker.c"],
+}
+
+prebuilt_bin {
+    name: "sheng-histen-runtime",
+    vendor: true,
+    relative_install_path: "sheng-histen",
+    srcs: [
+        "runtime/render",
+        "runtime/ld-musl-aarch64.so.1",
+        "runtime/payload.bin",
+    ],
+    required: ["sheng-histen-libs", "sheng-histen-tuning"],
+}
+
+prebuilt_bin {
+    name: "sheng-histen-libs",
+    vendor: true,
+    relative_install_path: "sheng-histen/lib",
+    srcs: [
+        "runtime/lib/libaudio_algo_utils.z.so",
+        "runtime/lib/libaudio_integration_histen.z.so",
+        "runtime/lib/libbegetutil.z.so",
+        "runtime/lib/libc++.so",
+        "runtime/lib/libcjson.z.so",
+        "runtime/lib/libclang_rt.ubsan_minimal.so",
+        "runtime/lib/libconfigpolicy_util.z.so",
+        "runtime/lib/libhdi_base.z.so",
+        "runtime/lib/libhiai_nn_proxy_1.1.z.so",
+        "runtime/lib/libhilog.so",
+        "runtime/lib/libhilog_encode.so",
+        "runtime/lib/libhilog_inner.so",
+        "runtime/lib/libhilog_ndk.z.so",
+        "runtime/lib/libhisten_z.so",
+        "runtime/lib/libhisysevent.z.so",
+        "runtime/lib/libhitracechain.so",
+        "runtime/lib/libnpu_schedule.z.so",
+        "runtime/lib/libsandboxlog.so",
+        "runtime/lib/libsec_shared.z.so",
+        "runtime/lib/libsystemparam.z.so",
+        "runtime/lib/libutils.z.so",
+    ],
+}
+
+prebuilt_bin {
+    name: "sheng-histen-tuning",
+    vendor: true,
+    relative_install_path: "sheng-histen/etc/audio/sws",
+    srcs: [
+        "runtime/etc/audio/sws/audio_histen_config.xml",
+        "runtime/etc/audio/sws/hvs_er_config.prm",
+        "runtime/etc/audio/sws/hvs_hrtf_config.prm",
+        "runtime/etc/audio/sws/hvs_reb_config.prm",
+        "runtime/etc/audio/sws/lph_config.prm",
+        "runtime/etc/audio/sws/reb_config.prm",
+        "runtime/etc/audio/sws/sur_config.prm",
+        "runtime/etc/audio/sws/teh_config.prm",
+        "runtime/etc/audio/sws/tws_config.prm",
+    ],
+}

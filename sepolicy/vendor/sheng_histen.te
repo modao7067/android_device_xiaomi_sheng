@@ -1,0 +1,24 @@
+# The sheng vendor Audio HAL hosts the effects factory under uid audioserver.
+type sheng_histend, domain;
+type sheng_histend_exec, exec_type, vendor_file_type, file_type;
+type sheng_histen_socket, file_type;
+init_daemon_domain(sheng_histend)
+unix_socket_connect(hal_audio_default, sheng_histen, sheng_histend)
+allow sheng_histend self:unix_stream_socket { getattr getopt listen accept };
+
+# Cross the domain boundary in the Android launcher before enabling NNP and
+# setting musl's private library path for the same-domain exec of render.
+type sheng_histen_worker, domain;
+type sheng_histen_worker_exec, exec_type, vendor_file_type, file_type;
+type sheng_histen_render_exec, exec_type, vendor_file_type, file_type;
+type sheng_histen_lib, vendor_file_type, file_type;
+type sheng_histen_asset, vendor_file_type, file_type;
+domain_auto_trans(sheng_histend, sheng_histen_worker_exec, sheng_histen_worker)
+allow sheng_histen_worker sheng_histend:fd use;
+allow sheng_histen_worker sheng_histend:unix_stream_socket { getattr read write };
+allow sheng_histen_worker sheng_histen_render_exec:file rx_file_perms;
+allow sheng_histen_worker sheng_histen_render_exec:file execute_no_trans;
+allow sheng_histen_worker sheng_histen_lib:file rx_file_perms;
+allow sheng_histen_worker sheng_histen_asset:dir r_dir_perms;
+allow sheng_histen_worker sheng_histen_asset:file r_file_perms;
+allow sheng_histend sheng_histen_asset:dir search;
