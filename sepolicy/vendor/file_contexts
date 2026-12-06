@@ -74,3 +74,17 @@
 /vendor/bin/sheng-histen/render                      u:object_r:sheng_histen_render_exec:s0
 /vendor/bin/sheng-histen/ld-musl-aarch64\.so\.1      u:object_r:sheng_histen_lib:s0
 /vendor/bin/sheng-histen/lib/[^/]+\.so               u:object_r:sheng_histen_lib:s0
+
+# Headphone insert. Shared interpreter, libraries and bundle directories retain their labels.
+/dev/socket/sheng_histen_hp                                      u:object_r:sheng_histen_hp_socket:s0
+/vendor/bin/sheng-histen-hpd                                     u:object_r:sheng_histen_hpd_exec:s0
+/vendor/bin/sheng-histen/sheng-histen-hp-launcher                u:object_r:sheng_histen_hp_launcher_exec:s0
+/vendor/bin/sheng-histen/hvs-worker                              u:object_r:sheng_histen_hp_worker_exec:s0
+/vendor/bin/sheng-histen/lib/libaudio_integration_hvs\.z\.so     u:object_r:sheng_histen_hp_lib:s0
+/vendor/bin/sheng-histen/lib/libhvs\.so                          u:object_r:sheng_histen_hp_lib:s0
+/vendor/bin/sheng-histen/lib/libdfx_signalhandler\.z\.so         u:object_r:sheng_histen_hp_lib:s0
+/vendor/bin/sheng-histen/lib/libfwmark_client\.z\.so             u:object_r:sheng_histen_hp_lib:s0
+/vendor/bin/sheng-histen/lib/libxml2\.z\.so                      u:object_r:sheng_histen_hp_lib:s0
+/vendor/bin/sheng-histen/etc/audio/audio_hvs_config\.xml         u:object_r:sheng_histen_hp_asset:s0
+/vendor/bin/sheng-histen/etc/audio/hrtfConfig\.bin               u:object_r:sheng_histen_hp_asset:s0
+/vendor/bin/sheng-histen/etc/audio/reverbConfig\.bin             u:object_r:sheng_histen_hp_asset:s0

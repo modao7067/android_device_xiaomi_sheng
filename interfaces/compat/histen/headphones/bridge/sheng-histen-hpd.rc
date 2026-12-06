@@ -1,0 +1,6 @@
+service vendor.sheng-histen-hpd /vendor/bin/sheng-histen-hpd
+    class hal
+    user nobody
+    group nobody
+    capabilities
+    socket sheng_histen_hp stream 0600 audioserver audio u:r:sheng_histen_hpd:s0

@@ -1,0 +1,70 @@
+cc_defaults {
+    name: "sheng_histen_hp_vendor_defaults",
+    vendor: true,
+    compile_multilib: "64",
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+}
+
+cc_library_shared {
+    name: "libsheng_histen_headphone_effect",
+    device_specific: true,
+    compile_multilib: "64",
+    relative_install_path: "soundfx",
+    srcs: ["bridge/effect.c", "bridge/transport.c"],
+    header_libs: ["libhardware_headers"],
+    shared_libs: ["libm"],
+    cflags: ["-Wall", "-Wextra", "-Werror", "-fvisibility=hidden"],
+}
+
+cc_binary {
+    name: "sheng-histen-hpd",
+    defaults: ["sheng_histen_hp_vendor_defaults"],
+    srcs: ["bridge/server.c"],
+    init_rc: ["bridge/sheng-histen-hpd.rc"],
+    required: [
+        "sheng-histen-hp-launcher",
+        "sheng-histen-hp-worker",
+        "sheng-histen-hp-libs",
+        "sheng-histen-hp-assets",
+        "sheng-histen-runtime",
+        "sheng-histen-libs",
+    ],
+}
+
+cc_binary {
+    name: "sheng-histen-hp-launcher",
+    defaults: ["sheng_histen_hp_vendor_defaults"],
+    relative_install_path: "sheng-histen",
+    srcs: ["bridge/launcher.c"],
+}
+
+prebuilt_bin {
+    name: "sheng-histen-hp-worker",
+    vendor: true,
+    relative_install_path: "sheng-histen",
+    srcs: ["stock/bin/hvs-worker"],
+}
+
+prebuilt_bin {
+    name: "sheng-histen-hp-libs",
+    vendor: true,
+    relative_install_path: "sheng-histen/lib",
+    srcs: [
+        "stock/lib/libaudio_integration_hvs.z.so",
+        "stock/lib/libhvs.so",
+        "stock/lib/libxml2.z.so",
+        "stock/lib/libdfx_signalhandler.z.so",
+        "stock/lib/libfwmark_client.z.so",
+    ],
+}
+
+prebuilt_bin {
+    name: "sheng-histen-hp-assets",
+    vendor: true,
+    relative_install_path: "sheng-histen/etc/audio",
+    srcs: [
+        "stock/etc/audio/audio_hvs_config.xml",
+        "stock/etc/audio/hrtfConfig.bin",
+        "stock/etc/audio/reverbConfig.bin",
+    ],
+}

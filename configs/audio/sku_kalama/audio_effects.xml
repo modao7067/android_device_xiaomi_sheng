@@ -75,6 +75,7 @@
         <library name="volume_listener" path="libvolumelistener.so" />
         <library name="audiosphere" path="libasphere.so" />
         <library name="sheng_viper" path="libsheng_viper_re.so" />
+        <library name="sheng_histen_headphones" path="libsheng_histen_headphone_effect.so" />
         <library name="sheng_histen_speaker" path="libsheng_histen_speaker_effect.so" />
         <library name="sheng_oreality_speaker" path="libsheng_oreality_speaker_effect.so" />
         <library name="sheng_oreality" path="libsheng_oreality_effect.so" />
@@ -132,6 +133,7 @@
         <effect name="notification_helper" library="volume_listener" uuid="0b776dde-0590-11e5-81ba-0025b32654a0" />
         <effect name="audiosphere" library="audiosphere" uuid="184e62ab-2d19-4364-9d1b-c0a40733866c" />
         <effect name="sheng_viper" library="sheng_viper" uuid="90380da3-8536-4744-a6a3-5731970e640f" />
+        <effect name="sheng_histen_headphone_music" library="sheng_histen_headphones" uuid="7aa3b182-1e54-5c1c-b614-c42db46e3aa8" />
         <effect name="sheng_histen_speaker" library="sheng_histen_speaker" uuid="20cc2639-f52a-44e0-916b-7beead839d54" />
         <effect name="sheng_oreality_speaker" library="sheng_oreality_speaker" uuid="4a61ce36-301b-45e6-92a2-96053c60925f" />
         <effect name="sheng_oreality" library="sheng_oreality" uuid="fa3eb8d7-a19d-49d5-9ad4-b41d34e06072" />

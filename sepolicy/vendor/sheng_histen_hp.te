@@ -1,0 +1,22 @@
+# Init owns the pathname and creates the listening socket in the broker context.
+type sheng_histen_hpd, domain;
+type sheng_histen_hpd_exec, exec_type, vendor_file_type, file_type;
+type sheng_histen_hp_socket, file_type;
+init_daemon_domain(sheng_histen_hpd)
+unix_socket_connect(hal_audio_default, sheng_histen_hp, sheng_histen_hpd)
+allow sheng_histen_hpd self:unix_stream_socket { getattr getopt listen accept };
+allow sheng_histen_hpd sheng_histen_asset:dir search;
+
+type sheng_histen_hp_worker, domain;
+type sheng_histen_hp_launcher_exec, exec_type, vendor_file_type, file_type;
+type sheng_histen_hp_worker_exec, exec_type, vendor_file_type, file_type;
+type sheng_histen_hp_lib, vendor_file_type, file_type;
+type sheng_histen_hp_asset, vendor_file_type, file_type;
+domain_auto_trans(sheng_histen_hpd, sheng_histen_hp_launcher_exec, sheng_histen_hp_worker)
+allow sheng_histen_hp_worker sheng_histen_hpd:fd use;
+allow sheng_histen_hp_worker sheng_histen_hpd:unix_stream_socket { getattr read write };
+allow sheng_histen_hp_worker sheng_histen_hp_worker_exec:file { rx_file_perms execute_no_trans };
+# The interpreter and common OHOS libraries already have sheng_histen_lib labels.
+allow sheng_histen_hp_worker { sheng_histen_lib sheng_histen_hp_lib }:file rx_file_perms;
+allow sheng_histen_hp_worker sheng_histen_asset:dir search;
+allow sheng_histen_hp_worker sheng_histen_hp_asset:file r_file_perms;

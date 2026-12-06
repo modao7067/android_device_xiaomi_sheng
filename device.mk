@@ -555,6 +555,8 @@ PRODUCT_PACKAGES += vendor.qti.hardware.lights-service.sheng
 # Histen speaker insert, in-process music renderer, and stock service fallback.
 PRODUCT_PACKAGES += \
     libsheng_histen_speaker_effect \
+    libsheng_histen_headphone_effect \
+    sheng-histen-hpd \
     libsheng_histen_direct \
     sheng-histend \
     sheng-histen-runtime
