@@ -69,6 +69,7 @@ final class MiSoundAudition {
         }
         int message = showHarmanNotice ? R.string.mi_harman_pending : state.failed ? R.string.apply_failed
                 : selected == XIAOMI ? R.string.mi_global_enabled : selected == HISTEN ? histenMessage(state.histen)
+                : selected == VIPER && state.cure != null ? state.cureMessage
                 : (selected == DOLBY || selected == OREALITY || selected == VIPER || selected == BOSE) ? R.string.enabled
                 : selected == OFF ? R.string.disabled : R.string.waiting;
         listener.onState(selected, activity.getString(message));

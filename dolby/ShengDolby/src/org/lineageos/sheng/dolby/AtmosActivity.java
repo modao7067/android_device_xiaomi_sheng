@@ -134,6 +134,19 @@ public final class AtmosActivity extends Activity {
     }
     private LinearLayout sceneCard;
     private TextView sceneLabel, sceneValue;
+    private android.app.Dialog curePresets;
+    private ViperCure.Selection shownCure;
+    private static final int[] CURE_PRESETS = {R.string.cure_preset_one, R.string.cure_preset_two, R.string.cure_preset_three};
+
+    private void showCurePresets() {
+        ViperCure.Selection displayed = shownCure;
+        if (displayed == null || controller.getState().cure != displayed) return;
+        String[] labels = new String[CURE_PRESETS.length];
+        for (int i = 0; i < labels.length; i++) labels[i] = getString(CURE_PRESETS[i]);
+        openChoices(R.string.cure_preset, labels, displayed.strength, null, i -> controller.setCureStrength(displayed, i));
+        curePresets = selectionPage;
+    }
+
     private android.app.Dialog bosePrograms;
     private int shownBoseProgram = -1;
     // K90 Classic speaker DAP programs, in controller ID order (not separate effects).
@@ -267,6 +280,7 @@ public final class AtmosActivity extends Activity {
         sceneRow.setFocusable(true);
         sceneRow.setOnClickListener(v -> {
             if (checkedEffect == MiSoundAudition.BOSE) showBosePrograms();
+            else if (checkedEffect == MiSoundAudition.VIPER) showCurePresets();
             else if (checkedEffect == MiSoundAudition.XIAOMI) showSceneChoices();
         });
         sceneCard.addView(sceneRow);
@@ -386,8 +400,14 @@ public final class AtmosActivity extends Activity {
         int boseProgram = currentBoseProgram();
         if (bosePrograms != null && (boseProgram < 0 || boseProgram != shownBoseProgram)) bosePrograms.dismiss();
         shownBoseProgram = boseProgram;
-        sceneCard.setVisibility(showScene || boseProgram >= 0 ? View.VISIBLE : View.GONE);
-        if (showScene || boseProgram >= 0) {
+        ViperCure.Selection cure = checkedEffect == MiSoundAudition.VIPER && state.ready && !state.failed ? state.cure : null;
+        if (curePresets != null && cure != shownCure) curePresets.dismiss();
+        shownCure = cure;
+        sceneCard.setVisibility(showScene || boseProgram >= 0 || cure != null ? View.VISIBLE : View.GONE);
+        if (cure != null) {
+            sceneLabel.setText(R.string.cure_preset);
+            sceneValue.setText(CURE_PRESETS[cure.strength]);
+        } else if (showScene || boseProgram >= 0) {
             sceneLabel.setText(showScene ? R.string.sound_mode : R.string.bose_program);
             sceneValue.setText(showScene ? SCENE_LABELS[scene] : BOSE_PROGRAMS[boseProgram]);
         }
@@ -507,6 +527,7 @@ public final class AtmosActivity extends Activity {
         sheet.setContentView(page);
         sheet.setOnDismissListener(d -> {
             if (selectionPage == sheet) selectionPage = null;
+            if (curePresets == sheet) curePresets = null;
             if (bosePrograms == sheet) bosePrograms = null;
             if (effectPicker == sheet) effectPicker = null;
         });
@@ -524,7 +545,7 @@ public final class AtmosActivity extends Activity {
                 systemTone.bind(currentTone());
             }
             listenStatus.setVisibility(selected == MiSoundAudition.UNKNOWN || selected == MiSoundAudition.HISTEN
-                    || controller.getState().failed ? View.VISIBLE : View.GONE);
+                    || controller.getState().cure != null || controller.getState().failed ? View.VISIBLE : View.GONE);
             if (!message.contentEquals(listenStatus.getText())) listenStatus.setText(message);
         });
         audition.start();

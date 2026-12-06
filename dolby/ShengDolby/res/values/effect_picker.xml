@@ -20,4 +20,11 @@
     <string name="bose_default">Default</string>
     <string name="bose_bass">Bass boost</string>
     <string name="bose_clear_voice">Clear voice</string>
+    <string name="cure_preset">Cure headphone crossfeed</string>
+    <string name="cure_preset_one">Preset 1</string>
+    <string name="cure_preset_two">Preset 2</string>
+    <string name="cure_preset_three">Preset 3</string>
+    <string name="cure_waiting">Cure settings verified · Waiting for media playback</string>
+    <string name="cure_playing">Cure settings verified · Media is playing on these headphones</string>
+    <string name="cure_unknown_playback">Cure settings verified · Media output unconfirmed</string>
 </resources>

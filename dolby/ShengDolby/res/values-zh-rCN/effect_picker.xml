@@ -16,4 +16,11 @@
     <string name="bose_default">默认</string>
     <string name="bose_bass">低音增强</string>
     <string name="bose_clear_voice">清晰人声</string>
+    <string name="cure_preset">Cure 耳机交叉馈送</string>
+    <string name="cure_preset_one">第一档</string>
+    <string name="cure_preset_two">第二档</string>
+    <string name="cure_preset_three">第三档</string>
+    <string name="cure_waiting">Cure 参数已确认 · 等待媒体播放</string>
+    <string name="cure_playing">Cure 参数已确认 · 媒体正在此耳机播放</string>
+    <string name="cure_unknown_playback">Cure 参数已确认 · 尚未确认媒体播放端点</string>
 </resources>

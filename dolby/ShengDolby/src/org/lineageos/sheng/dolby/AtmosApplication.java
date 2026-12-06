@@ -49,6 +49,8 @@ public final class AtmosApplication extends ContextWrapper {
     public final int[] gains;
     public final ShengTone.State tone;
     final HistenStatus histen;
+    final ViperCure.Selection cure;
+    final int cureMessage;
 
     State(
         long v,
@@ -62,7 +64,7 @@ public final class AtmosApplication extends ContextWrapper {
         boolean voice,
         int amount,
         int[] bands) {
-      this(v, wanted, on, valid, error, selected, mode, toneMode, voice, amount, bands, null, -1, HistenStatus.NONE);
+      this(v, wanted, on, valid, error, selected, mode, toneMode, voice, amount, bands, null, -1, HistenStatus.NONE, null, 0);
     }
 
     State(
@@ -77,7 +79,9 @@ public final class AtmosApplication extends ContextWrapper {
         boolean voice,
         int amount,
         int[] bands,
-        ShengTone.State toneState, int scene, HistenStatus histen) {
+        ShengTone.State toneState, int scene, HistenStatus histen, ViperCure.Selection cure, int cureMessage) {
+      this.cure = cure;
+      this.cureMessage = cureMessage;
       this.histen = histen;
       miScene = scene;
       version = v;
@@ -115,6 +119,8 @@ public final class AtmosApplication extends ContextWrapper {
   private final RoutedEffect routedEffect;
   private boolean monitoringRoute;
   private boolean headphonesRegistered, speakerRegistered, histenRegistered, hvsRegistered, viperRegistered;
+  private boolean cureRegistered;
+  private ViperCure.Endpoint cureEndpoint;
   private android.media.AudioDeviceAttributes hvsEndpoint;
   private volatile int oRealityRouteHint = R.string.effect_picker_unavailable;
   private volatile int histenRouteHint = R.string.effect_picker_unavailable;
@@ -126,6 +132,18 @@ public final class AtmosApplication extends ContextWrapper {
 
   private final Runnable reconcile = this::applyEffect;
   private final IBinder.DeathRecipient serverDeath;
+  private final Runnable renewCure = this::renewCureOnWorker;
+
+  private void renewCureOnWorker() {
+    if (workerGeneration != requestGeneration || desiredEffect != EFFECT_VIPER || state.cure == null) return;
+    try {
+      routedEffect.renewCure(state.cure.endpoint);
+      if (!routedEffect.verified(EFFECT_VIPER)) throw new IllegalStateException("Cure lease changed");
+      worker.postDelayed(renewCure, 1000);
+    } catch (RuntimeException changed) {
+      applyEffect();
+    }
+  }
 
   private void onAudioServerDeath() {
     spatial.stop();
@@ -133,7 +151,7 @@ public final class AtmosApplication extends ContextWrapper {
     audioServer = null;
     try { routedEffect.serverDied(); }
     catch (RuntimeException error) { Log.w("ShengDolby", "Release after server death", error); }
-    headphonesRegistered = speakerRegistered = histenRegistered = hvsRegistered = viperRegistered = false;
+    headphonesRegistered = speakerRegistered = histenRegistered = hvsRegistered = viperRegistered = cureRegistered = false;
     oRealityRouteHint = histenRouteHint = boseRouteHint = viperRouteHint = R.string.effect_picker_unavailable;
     if (effect != null) {
       try {
@@ -171,13 +189,21 @@ public final class AtmosApplication extends ContextWrapper {
     thread.start();
     worker = new Handler(thread.getLooper());
     spatial = new OppoSpatial(this, worker, MEDIA, preferences);
-    routedEffect = new RoutedEffect(this::availableImplementation, () -> hvsEndpoint, this::speakerLevel, this::watch);
+    routedEffect = new RoutedEffect(this::availableImplementation, () -> hvsEndpoint, () -> cureEndpoint,
+        key -> {
+          int strength = preferences.getInt(key, ViperCure.DEFAULT);
+          return ViperCure.valid(strength) ? strength : ViperCure.DEFAULT;
+        }, this::speakerLevel, this::watch);
     shengTone = new ShengTone(worker, preferences, this::onToneStateChanged);
     serverDeath = () -> worker.post(this::onAudioServerDeath);
     getSystemService(AudioManager.class).registerAudioPlaybackCallback(
         new AudioManager.AudioPlaybackCallback() {
           @Override public void onPlaybackConfigChanged(java.util.List<AudioPlaybackConfiguration> configs) {
             spatial.refresh();
+            if (desiredEffect == EFFECT_VIPER && state.cure != null
+                && cureMessage(state.cure, configs) != state.cureMessage) {
+              try { readState(false); } catch (RuntimeException changed) { applyEffect(); }
+            }
             if (desiredEffect == EFFECT_HISTEN && state.selectedEffect == EFFECT_HISTEN) {
               boolean media = hasActiveMedia(configs);
               if (media != histenMediaPlaying) {
@@ -277,7 +303,29 @@ public final class AtmosApplication extends ContextWrapper {
 
   int viperRouteHint() { return viperRouteHint; }
 
+  void setCureStrength(ViperCure.Selection displayed, int strength) {
+    if (displayed == null || !ViperCure.valid(strength)) return;
+    long generation = requestGeneration;
+    worker.post(() -> {
+      if (generation != requestGeneration || generation != workerGeneration || desiredEffect != EFFECT_VIPER
+          || displayed != state.cure || displayed != routedEffect.cureSelection()) return;
+      try {
+        if (!routedEffect.verified(EFFECT_VIPER)) { applyEffect(); return; }
+        routedEffect.configureCure(displayed.endpoint, strength);
+        if (!routedEffect.verified(EFFECT_VIPER)) throw new IllegalStateException("Cure preset not verified");
+        if (!preferences.edit().putInt(displayed.endpoint.preference(), strength).commit())
+          throw new IllegalStateException("Unable to save verified Cure preset");
+        readState(false);
+      } catch (RuntimeException error) {
+        reportError(error);
+        worker.removeCallbacks(reconcile);
+        worker.post(reconcile);
+      }
+    });
+  }
+
   private int mediaOutputType() {
+    cureEndpoint = null;
     hvsEndpoint = null;
     if (!monitoringRoute) return AudioDeviceInfo.TYPE_UNKNOWN;
     try {
@@ -286,28 +334,39 @@ public final class AtmosApplication extends ContextWrapper {
       if (outputs.size() == 1) {
         var device = outputs.get(0);
         int category = AudioManager.AUDIO_DEVICE_CATEGORY_UNKNOWN;
-        boolean bluetoothClassIdentifiesHeadphones = false;
+        int deviceClass = 0;
         if (device.getInternalType() == android.media.AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP
             && BluetoothAdapter.checkBluetoothAddress(device.getAddress())) {
           category = audio.getBluetoothAudioDeviceCategory(device.getAddress());
           if (category == AudioManager.AUDIO_DEVICE_CATEGORY_UNKNOWN) {
-            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-            BluetoothClass bluetoothClass = adapter == null ? null
-                : adapter.getRemoteDevice(device.getAddress()).getBluetoothClass();
-            bluetoothClassIdentifiesHeadphones = bluetoothClass != null
-                && OReality.isBluetoothHeadphoneClass(bluetoothClass.getDeviceClass());
+            deviceClass = bluetoothClass(device.getAddress());
           }
         }
         int filtered = OReality.mediaEndpointType(device.getType(), device.getInternalType(), category,
-            bluetoothClassIdentifiesHeadphones);
+            OReality.isBluetoothHeadphoneClass(deviceClass));
         if (filtered == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && BluetoothAdapter.checkBluetoothAddress(device.getAddress()))
           hvsEndpoint = device;
+        if (cureRegistered && ViperCure.supported(device.getInternalType(), device.getAddress())) {
+          try {
+            if (device.getInternalType() == android.media.AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP
+                && category != AudioManager.AUDIO_DEVICE_CATEGORY_UNKNOWN) deviceClass = bluetoothClass(device.getAddress());
+            cureEndpoint = ViperCure.connected(device, audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS), category, deviceClass);
+          } catch (RuntimeException error) {
+            Log.w("ShengDolby", "Unable to identify Cure endpoint", error);
+          }
+        }
         return filtered;
       }
     } catch (RuntimeException error) {
       Log.w("ShengDolby", "Unable to read media route", error);
     }
     return AudioDeviceInfo.TYPE_UNKNOWN;
+  }
+
+  private static int bluetoothClass(String address) {
+    BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+    BluetoothClass value = adapter == null ? null : adapter.getRemoteDevice(address).getBluetoothClass();
+    return value == null ? 0 : value.getDeviceClass();
   }
 
   private UUID availableImplementation(int mode) {
@@ -322,8 +381,10 @@ public final class AtmosApplication extends ContextWrapper {
         || output == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || !(histenRegistered || hvsRegistered)
         ? R.string.effect_picker_unavailable : R.string.effect_picker_speaker;
     boseRouteHint = speakerOnlyHint(effect != null && effect.hasControl(), output);
-    viperRouteHint = speakerOnlyHint(viperRegistered, output);
-    if (mode == EFFECT_VIPER && viperRouteHint == 0) return RoutedEffect.VIPER_SPEAKER;
+    UUID viper = ViperCure.target(output, viperRegistered, cureRegistered, cureEndpoint);
+    viperRouteHint = viper != null ? 0 : cureRegistered && output != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        ? R.string.effect_picker_speaker : speakerOnlyHint(viperRegistered, output);
+    if (mode == EFFECT_VIPER) return viper;
     if (mode == EFFECT_HISTEN) return histen;
     return mode == EFFECT_OREALITY && oppoAvailable ? oppo : null;
   }
@@ -334,12 +395,13 @@ public final class AtmosApplication extends ContextWrapper {
   }
 
   private void refreshRoutedRegistry() {
-    headphonesRegistered = speakerRegistered = histenRegistered = hvsRegistered = viperRegistered = false;
+    headphonesRegistered = speakerRegistered = histenRegistered = hvsRegistered = viperRegistered = cureRegistered = false;
     viperRouteHint = R.string.effect_picker_unavailable;
     var descriptors = AudioEffect.queryEffects();
     spatial.registry(descriptors);
     if (descriptors != null) for (var descriptor : descriptors) {
       headphonesRegistered |= OReality.HEADPHONES.equals(descriptor.uuid);
+      cureRegistered |= ViperCure.UUID_HP.equals(descriptor.uuid);
       viperRegistered |= RoutedEffect.VIPER_SPEAKER.equals(descriptor.uuid);
       hvsRegistered |= HvsHeadphones.UUID_HP.equals(descriptor.uuid);
       histenRegistered |= RoutedEffect.HISTEN_SPEAKER.equals(descriptor.uuid);
@@ -413,7 +475,7 @@ public final class AtmosApplication extends ContextWrapper {
             old.dialog,
             old.dialogAmount,
             old.gains,
-            value, old.miScene, old.histen);
+            value, old.miScene, old.histen, old.cure, old.cureMessage);
     publishState();
   }
 
@@ -583,6 +645,7 @@ public final class AtmosApplication extends ContextWrapper {
   }
 
   private void invalidate(boolean failed) {
+    worker.removeCallbacks(renewCure);
     spatial.stop();
     worker.removeCallbacks(checkHisten);
     histenAttempt = 0;
@@ -628,6 +691,8 @@ public final class AtmosApplication extends ContextWrapper {
       gains = StockDms.getParameter(effect, profile, StockDms.GAINS);
     }
     if (!verifyMode(mode)) throw new IllegalStateException("Exclusive engine readback mismatch");
+    ViperCure.Selection cure = mode == EFFECT_VIPER ? routedEffect.cureSelection() : null;
+    int cureMessage = cure == null ? 0 : cureMessage(cure, getSystemService(AudioManager.class).getActivePlaybackConfigurations());
     HistenStatus histen = mode == EFFECT_HISTEN ? readHistenStatus() : HistenStatus.NONE;
     synchronized (this) {
       if (workerGeneration != requestGeneration) return;
@@ -659,9 +724,12 @@ public final class AtmosApplication extends ContextWrapper {
               dialog,
               amount,
               gains,
-              shengTone.getState(mode), mode == EFFECT_XIAOMI ? readSpeakerScene() : -1, histen);
+              shengTone.getState(mode), mode == EFFECT_XIAOMI ? readSpeakerScene() : -1, histen, cure, cureMessage);
       publishState();
     }
+    if (cure != null && cure.endpoint.type == android.media.AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP) {
+      if (!worker.hasCallbacks(renewCure)) worker.postDelayed(renewCure, 1000);
+    } else { worker.removeCallbacks(renewCure); }
     if (mode == EFFECT_HISTEN) {
       if (old.selectedEffect != mode) histenAttempt = 0;
       scheduleHistenCheck(histen);
@@ -697,7 +765,7 @@ public final class AtmosApplication extends ContextWrapper {
     State old = state;
     if (old.miScene == value) return;
     state = new State(++version, old.requested, old.active, old.ready, old.failed,
-        old.selectedEffect, old.profile, old.ieq, old.dialog, old.dialogAmount, old.gains, old.tone, value, old.histen);
+        old.selectedEffect, old.profile, old.ieq, old.dialog, old.dialogAmount, old.gains, old.tone, value, old.histen, old.cure, old.cureMessage);
     publishState();
   }
 
@@ -710,6 +778,22 @@ public final class AtmosApplication extends ContextWrapper {
         return true;
     }
     return false;
+  }
+
+  private static int cureMessage(ViperCure.Selection cure, java.util.List<AudioPlaybackConfiguration> configs) {
+    boolean media = false;
+    for (var config : configs) {
+      if (!config.isActive() || config.getAudioAttributes().getUsage() != AudioAttributes.USAGE_MEDIA) continue;
+      media = true;
+      java.util.List<AudioDeviceInfo> devices;
+      try { devices = config.getAudioDeviceInfos(); }
+      catch (SecurityException | UnsupportedOperationException | NoSuchMethodError unavailable) { continue; }
+      if (devices.size() != 1) continue;
+      var device = devices.get(0);
+      if (device.getId() == cure.endpoint.port && device.getInternalType() == cure.endpoint.type
+          && cure.endpoint.address.equals(device.getAddress())) return R.string.cure_playing;
+    }
+    return media ? R.string.cure_unknown_playback : R.string.cure_waiting;
   }
 
   private HistenStatus readHistenStatus() {
@@ -750,7 +834,7 @@ public final class AtmosApplication extends ContextWrapper {
         if (status != old.histen) {
           state = new State(++version, old.requested, old.active, old.ready, old.failed,
               old.selectedEffect, old.profile, old.ieq, old.dialog, old.dialogAmount, old.gains,
-              old.tone, old.miScene, status);
+              old.tone, old.miScene, status, null, 0);
           publishState();
         }
       }

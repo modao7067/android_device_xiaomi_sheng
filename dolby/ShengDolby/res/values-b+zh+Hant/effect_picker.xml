@@ -16,4 +16,11 @@
     <string name="bose_default">預設</string>
     <string name="bose_bass">低音增強</string>
     <string name="bose_clear_voice">清晰人聲</string>
+    <string name="cure_preset">Cure 耳機交叉饋送</string>
+    <string name="cure_preset_one">第一檔</string>
+    <string name="cure_preset_two">第二檔</string>
+    <string name="cure_preset_three">第三檔</string>
+    <string name="cure_waiting">Cure 參數已確認 · 等待媒體播放</string>
+    <string name="cure_playing">Cure 參數已確認 · 媒體正在此耳機播放</string>
+    <string name="cure_unknown_playback">Cure 參數已確認 · 尚未確認媒體播放端點</string>
 </resources>

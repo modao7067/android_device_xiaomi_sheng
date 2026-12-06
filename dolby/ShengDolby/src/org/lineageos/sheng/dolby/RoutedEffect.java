@@ -19,6 +19,11 @@ final class RoutedEffect {
   private final IntFunction<UUID> targetForMode;
   private final Supplier<AudioDeviceAttributes> currentEndpoint;
   private AudioDeviceAttributes openedEndpoint;
+  private final Supplier<ViperCure.Endpoint> cureEndpoint;
+  private final java.util.function.ToIntFunction<String> savedCureStrength;
+  private ViperCure.Selection cure;
+  private int cureGeneration;
+  private boolean genericCure;
   private boolean classified;
   private final HvsHeadphones wet = new HvsHeadphones();
   private final IntSupplier speakerLevel;
@@ -27,7 +32,10 @@ final class RoutedEffect {
   private UUID implementation;
 
   RoutedEffect(IntFunction<UUID> targetForMode, Supplier<AudioDeviceAttributes> currentEndpoint,
+      Supplier<ViperCure.Endpoint> cureEndpoint, java.util.function.ToIntFunction<String> savedCureStrength,
       IntSupplier speakerLevel, Consumer<AudioEffect> watch) {
+    this.cureEndpoint = cureEndpoint;
+    this.savedCureStrength = savedCureStrength;
     this.currentEndpoint = currentEndpoint;
     this.targetForMode = targetForMode;
     this.speakerLevel = speakerLevel;
@@ -47,6 +55,38 @@ final class RoutedEffect {
   private boolean matchesEndpoint(AudioDeviceAttributes next) {
     return openedEndpoint != null && next != null && openedEndpoint.getInternalType() == next.getInternalType()
         && openedEndpoint.getAddress().equals(next.getAddress());
+  }
+
+  ViperCure.Selection cureSelection() { return cure; }
+
+  private boolean cureRouteMatches(ViperCure.Endpoint endpoint) {
+    return ViperCure.UUID_HP.equals(targetForMode.apply(AtmosApplication.EFFECT_VIPER))
+        && endpoint.matches(cureEndpoint.get()) && engine.hasControl();
+  }
+
+  private int nativeGeneration() {
+    int[] word = {0};
+    return engine.getParameter(ViperCure.GENERATION, word) == 1 ? word[0] : 0;
+  }
+
+  void renewCure(ViperCure.Endpoint expected) {
+    if (!ViperCure.UUID_HP.equals(implementation) || !engine.hasControl())
+      throw new IllegalStateException("Cure handle/control unavailable");
+    int generation = nativeGeneration();
+    // Re-read MEDIA, the connected port, category and CoD after obtaining the native generation.
+    if (generation == 0 || !cureRouteMatches(expected)) throw new IllegalStateException("Cure generation unavailable");
+    byte[] evidence = ViperCure.evidence(cureEndpoint.get(), generation);
+    if (engine.setParameter(ViperCure.EVIDENCE, evidence) != AudioEffect.SUCCESS || nativeGeneration() != generation)
+      throw new IllegalStateException("Cure endpoint evidence rejected");
+    cureGeneration = generation;
+  }
+
+  void configureCure(ViperCure.Endpoint endpoint, int strength) {
+    if (!ViperCure.UUID_HP.equals(implementation) || !cureRouteMatches(endpoint))
+      throw new IllegalStateException("Cure endpoint changed");
+    ViperCure.configure(engine::getParameter, engine::setParameter, strength);
+    if (!cureRouteMatches(endpoint)) throw new IllegalStateException("Cure endpoint changed during SET");
+    if (cure == null || cure.strength != strength) cure = new ViperCure.Selection(endpoint, strength);
   }
 
   boolean present() { return engine != null; }
@@ -81,7 +121,10 @@ final class RoutedEffect {
     if (target == null)
       throw new IllegalStateException("No registered effect for media route");
     AudioDeviceAttributes endpoint = currentEndpoint.get();
-    if (!target.equals(implementation) || (isHvs() && !matchesEndpoint(endpoint))) {
+    ViperCure.Endpoint nextCure = cureEndpoint.get();
+    boolean useCure = ViperCure.UUID_HP.equals(target);
+    if (!target.equals(implementation) || (useCure && (cure == null || !cure.endpoint.matches(nextCure)))
+        || (isHvs() && !matchesEndpoint(endpoint))) {
       stop();
       engine = new AudioEffect(AudioEffect.EFFECT_TYPE_NULL, target, 0, 0);
       implementation = target;
@@ -100,9 +143,15 @@ final class RoutedEffect {
         classified = true;
       }
     }
+    if (useCure) {
+      genericCure = nextCure.type == AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP;
+      if (genericCure) renewCure(nextCure);
+      configureCure(nextCure, savedCureStrength.applyAsInt(nextCure.preference()));
+    }
     if (isORealitySpeaker()) syncSpeakerLevel();
     if (VIPER_SPEAKER.equals(target)) setViperOptimization(1);
-    if (!target.equals(targetForMode.apply(mode)) || (isHvs() && !matchesEndpoint(currentEndpoint.get())) || !engine.hasControl()
+    if (!target.equals(targetForMode.apply(mode)) || (isHvs() && !matchesEndpoint(currentEndpoint.get()))
+        || (useCure && !nextCure.matches(cureEndpoint.get())) || !engine.hasControl()
         || (!engine.getEnabled() && engine.setEnabled(true) != AudioEffect.SUCCESS))
       throw new IllegalStateException("Unable to enable " + target + " on media route");
   }
@@ -111,6 +160,10 @@ final class RoutedEffect {
     return engine != null && implementation.equals(targetForMode.apply(mode))
         && (!isHvs() || matchesEndpoint(currentEndpoint.get()))
         && implementation.equals(engine.getDescriptor().uuid) && engine.hasControl() && engine.getEnabled()
+        && (!ViperCure.UUID_HP.equals(implementation) || (cure != null && cure.endpoint.matches(cureEndpoint.get())
+            && (!genericCure || (cureGeneration != 0 && cureGeneration == nativeGeneration()))
+            && ViperCure.matches(engine::getParameter, ViperCure.ENABLE, 1)
+            && ViperCure.matches(engine::getParameter, ViperCure.STRENGTH, cure.strength)))
         && (!VIPER_SPEAKER.equals(implementation) || viperOptimizationMatches(1));
   }
 
@@ -123,6 +176,22 @@ final class RoutedEffect {
 
   void stop() {
     if (engine == null) return;
+    if (ViperCure.UUID_HP.equals(implementation)) {
+      try {
+        if (engine.hasControl()) {
+          try {
+            if (engine.getEnabled() && engine.setEnabled(false) != AudioEffect.SUCCESS)
+              throw new IllegalStateException("Cure disable rejected");
+          } finally {
+            if (genericCure && engine.setParameter(ViperCure.EVIDENCE, 0) != AudioEffect.SUCCESS)
+              android.util.Log.w("ShengDolby", "Cure endpoint revoke rejected");
+            if (engine.setParameter(ViperCure.ENABLE, 0) != AudioEffect.SUCCESS)
+              android.util.Log.w("ShengDolby", "Cure switch clear rejected");
+          }
+        }
+      } finally { serverDied(); }
+      return;
+    }
     if (isHvs()) {
       try {
         if (engine.hasControl()) {
@@ -164,6 +233,9 @@ final class RoutedEffect {
     } finally {
       engine = null;
       implementation = null;
+      genericCure = false;
+      cureGeneration = 0;
+      cure = null;
       openedEndpoint = null;
       classified = false;
       wet.reset();
