@@ -1,4 +1,4 @@
-#include "speaker.h"
+#include "speaker_pcm.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -110,15 +110,84 @@ fail:
     return rc;
 }
 
+static int render(sheng_speaker_spatial *s, int32_t *input, int channels, float pose_w) {
+    float pose[8] = {pose_w};
+    struct controls controls = s->controls;
+    s->error = oplus_algo_spat_process(s->handle, input, s->output, channels, SPK_FRAMES,
+                                       pose, &controls);
+    return s->error;
+}
+
 int sheng_speaker_process(sheng_speaker_spatial *s, const int32_t *input, size_t samples,
                           int32_t *output, size_t capacity) {
     if (!s || !input || !output || samples != SPK_INPUT || capacity < SPK_OUTPUT) return -EINVAL;
     if (s->error) return s->error;
     memcpy(s->input, input, sizeof(s->input));
-    float pose[8] = {0};
-    struct controls controls = s->controls;
-    s->error = oplus_algo_spat_process(s->handle, s->input, s->output, 4, SPK_FRAMES,
-                                       pose, &controls);
+    render(s, s->input, 4, 0.0f);
     if (!s->error) memcpy(output, s->output, sizeof(s->output));
     return s->error;
+}
+
+struct sheng_speaker_pcm {
+    sheng_speaker_spatial *core;
+    unsigned width, active;
+    int32_t planes[12 * SPK_FRAMES];
+};
+
+static unsigned mask_width(uint32_t mask) {
+    switch (mask) {
+    case 0x3: return 2;
+    case 0x3f: return 6;
+    case 0x63f: return 8;
+    case 0x2d63f: return 12;
+    default: return 0;
+    }
+}
+
+int sheng_speaker_pcm_open(sheng_speaker_pcm **slot, const char *dir,
+                           unsigned rate, uint32_t input_mask, uint32_t output_mask,
+                           unsigned cap, unsigned index, float db, unsigned bank) {
+    unsigned width = mask_width(input_mask);
+    if (!slot || *slot || rate != 48000 || !width || output_mask != 3 ||
+        (cap != 2 && cap != 4 && cap != 6 && cap != 8 && cap != 12)) return -EINVAL;
+    sheng_speaker_pcm *s = calloc(1, sizeof(*s));
+    if (!s) return -ENOMEM;
+    int rc = sheng_speaker_open(&s->core, dir, index, db, bank);
+    if (rc) { free(s); return rc; }
+    s->width = width;
+    s->active = cap < width ? cap : width;
+    *slot = s;
+    return 0;
+}
+
+int sheng_speaker_pcm_process(sheng_speaker_pcm *s, const float *input, size_t samples,
+                              float *output, size_t capacity) {
+    if (!s || !input || !output || samples != s->width * SPK_FRAMES || capacity < SPK_OUTPUT)
+        return -EINVAL;
+    if (s->core->error) return s->core->error;
+    for (unsigned ch = 0; ch < s->width; ++ch) {
+        for (size_t f = 0; f < SPK_FRAMES; ++f) {
+            float v = input[f * s->width + ch];
+            if (!isfinite(v)) return -EINVAL;
+            // Donor FMUL by -2^31 then FCVTZS (signed saturating, toward zero).
+            if (v <= -1.0f) s->planes[ch * SPK_FRAMES + f] = INT32_MAX;
+            else if (v >= 1.0f) s->planes[ch * SPK_FRAMES + f] = INT32_MIN;
+            else s->planes[ch * SPK_FRAMES + f] = (int32_t)(v * -0x1p31f);
+        }
+    }
+    int rc = render(s->core, s->planes, (int)s->active, 1.0f);
+    if (rc) return rc;
+    for (unsigned ch = 0; ch < 2; ++ch)
+        for (size_t f = 0; f < SPK_FRAMES; ++f)
+            output[2 * f + ch] = (float)s->core->output[ch * SPK_FRAMES + f] * -0x1p-31f;
+    return 0;
+}
+
+int sheng_speaker_pcm_close(sheng_speaker_pcm **slot) {
+    if (!slot) return -EINVAL;
+    if (!*slot) return 0;
+    int rc = sheng_speaker_close(&(*slot)->core);
+    free(*slot);
+    *slot = NULL;
+    return rc;
 }

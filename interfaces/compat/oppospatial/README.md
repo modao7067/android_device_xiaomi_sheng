@@ -1,12 +1,20 @@
 # sheng 的 OPPO 扬声器 Spatializer 核心
 
-`libsheng_oppo_spatial_speaker` 是设备专属 AArch64 静态库。最终使用者需链接清单指定的 `liboplus_audiox.so` 并提供经校验的原厂资产目录。`speaker.h` 提供 open、process、close。每个实例服务一个扬声器音乐会话，调用者串行使用它，并以空指针接收新实例。
+`libsheng_oppo_spatial_speaker` 是设备专属 AArch64 静态库。最终使用者需链接清单指定的 `liboplus_audiox.so` 并提供经校验的原厂资产目录。每个实例用于一个内置扬声器音乐会话。调用者以空指针接收新实例，串行处理和关闭。
 
-每块为 48 kHz、480 帧的交错 S32。传入 1,920 个样本，接收 960 个样本。允许输入输出共用内存。其他帧数返回 `-EINVAL`，不消耗输入。调用者负责短块拼接和尾部补零。错误后的处理实例应关闭。这里交付的是固定配置的算法接口；进行 Android effect 协商、实时音量切换和跨档淡化需要上层适配。
+## Android float PCM 固定块入口
 
-## 流式外放接口
+`speaker_pcm.h` 提供 `sheng_speaker_pcm_open`、`sheng_speaker_pcm_process` 和 `sheng_speaker_pcm_close`。上层确认内置扬声器音乐路由后，向 open 提供资产目录、48000 Hz、输入和输出的 Android native positional mask、通道上限、原厂音量索引、dB 和 bank。输入支持 `0x3`（stereo）、`0x3f`（5.1 back）、`0x63f`（7.1）、`0x2d63f`（7.1.4）。输出固定为 `0x3`。逐声道顺序见 `mapping/REPORT.md`。
 
-`stream.h` 将同一个核心用于任意长度回调。`sheng_speaker_stream_process` 每次消费 N 帧交错四声道 S32，并写 N 帧交错双声道 S32。容量以双声道帧计，调用方提供独立缓冲区或同起始地址的缓冲区。流式层在 48 kHz 下增加固定 480 帧（10 ms）延迟，首块输出静音。回调内使用实例预分配的缓冲区。
+每次 process 传入 480 帧交错 float，输入样本数必须等于 `480 × 输入宽度`，输出容量至少 960 个 float。每个输入声道按 mask 位序转为连续 480 样本的 S32 平面。转换乘以 −2³¹、向零截断并饱和，`+1` 映射到 `INT32_MIN`，`−1` 映射到 `INT32_MAX`。核心通道实参取输入宽度与显式上限（2、4、6、8、12）的较小值。核心使用前面相应数量的平面，忽略其余声道；调用者仍须提供完整输入。返回时从左右两个 S32 平面按 −2⁻³¹ 缩放并交错写回。支持同址处理。
+
+块长、容量或非有限输入错误返回 `-EINVAL`，输出和滤波历史保持原值。核心处理失败后须关闭实例。适配层在 open 中分配工作缓冲，逐块同步返回，没有新增排队块。核心内部延迟与真机回调执行时间尚未测定。任意长度的 Android float 回调仍需上层拼块和处理尾部。
+
+## 既有直接核心和流式接口
+
+`speaker.h` 接受固定四路原始 S32 块。每块 1,920 个输入、960 个输出，输入输出均保持 AudioX 原始缓冲顺序，允许同址。该入口保留原调用者的姿态参数和样本语义。
+
+`stream.h` 将上述原始 S32 块按任意长度分批收发。API 中一帧计四个输入或两个输出 S32 字，跨回调按字序拼块和排出，不做声道转置。Android 交错 float 调用者使用 `speaker_pcm.h`。容量以双声道帧计，调用方提供独立缓冲区或同起始地址的缓冲区。流式层在 48 kHz 下增加固定 480 帧（10 ms）延迟，首块输出静音。回调内使用实例预分配的缓冲区。
 
 结束输入后，以正容量重复调用 `sheng_speaker_stream_drain`，直到 `written` 为零。非空流总共排出 480 帧，空流排出零帧。最后的不足块只补零计算一次，保留对应真实帧的输出。若需额外的算法混响尾音，在 drain 前显式送入所需时长的四声道静音。提前关闭会丢弃积压，下一会话重新 open。原厂核心内部延迟另计。
 
@@ -22,4 +30,6 @@
 
 对照端直接执行原包的 `setParamforSpeaker`、`getMusicRoomModelSPK`、`oplus_algo_spat_audiox_loadpara` 和 `oplusAlgoSpatProcess`。测试夹具只构造这些函数读取的静止 speaker 会话字段，私有偏移限于固定哈希的参考程序。两边各自初始化、选档、加载资产并运行核心。逐块比较所有输出样本，记录输出 SHA，再比对 `verification.json`。全零输入、四路逐个激励、同地址处理、容量拒绝和连续尾块均在对照中覆盖。
 
-该测试到原厂块处理入口为止。产品路由、Android float/S16 协商、实机声压和物理扬声器分配均未测量。
+该测试到原厂块处理入口为止。产品路由、系统格式协商、实机声压和物理扬声器分配均未测量。
+
+从本目录运行 `bash mapping/replay.sh /mnt/e/XiaomiPad6SProPort6.18-artifacts/reports pcm` 验证 Android float 入口。它直接运行固定哈希原厂库的 `processforAidl`，将最终 stereo float 与候选逐位比较；`pcm-results.json` 和逐配置日志保存在当次 `out.mapping.*`。省略 `pcm` 会运行逐声道映射探针。两种测试分别覆盖最终写回和核心输入观察。

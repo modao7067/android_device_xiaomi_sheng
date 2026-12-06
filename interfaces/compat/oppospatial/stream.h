@@ -11,7 +11,8 @@ enum { SPK_STREAM_DELAY_FRAMES = SPK_FRAMES };
 // Each stream owns a fresh core. Serialize all calls and pass an empty slot.
 int sheng_speaker_stream_open(sheng_speaker_stream **slot, const char *asset_dir,
                               unsigned index, float volume_db, unsigned bank);
-// 48 kHz interleaved S32: frames * 4 input samples, frames * 2 output samples.
+// Legacy 48 kHz raw S32 stream. A frame counts four input or two output words.
+// Blocks retain native core order. For Android float PCM see speaker_pcm.h.
 // Capacity is in stereo frames. Buffers must be disjoint or have the same base.
 // On success writes exactly frames, initially delayed by SPK_STREAM_DELAY_FRAMES.
 // A core failure invalidates the callback output and requires closing the stream.
