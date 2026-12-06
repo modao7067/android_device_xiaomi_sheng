@@ -1,0 +1,8 @@
+<audio_effects_conf xmlns="http://schemas.android.com/audio/audio_effects_conf/v2_0" version="2.0">
+    <libraries>
+        <library name="sheng_viper_cure" path="libsheng_viper_cure.so" />
+    </libraries>
+    <effects>
+        <effect name="sheng_viper_cure" library="sheng_viper_cure" uuid="1cb8702a-68e8-4e11-9f0a-5d0c08f9a5b7" />
+    </effects>
+</audio_effects_conf>
