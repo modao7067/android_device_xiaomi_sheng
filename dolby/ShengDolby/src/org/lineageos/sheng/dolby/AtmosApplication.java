@@ -101,6 +101,8 @@ public final class AtmosApplication extends ContextWrapper {
   private int desiredEffect, committedEffect;
   private volatile long requestGeneration;
   private long workerGeneration;
+  private final OppoSpatial spatial;
+  private volatile boolean spatialWanted;
   private final BoseClassic bose;
   private int desiredBoseProgram;
   private volatile int verifiedBoseProgram;
@@ -127,6 +129,8 @@ public final class AtmosApplication extends ContextWrapper {
   private final IBinder.DeathRecipient serverDeath;
 
   private void onAudioServerDeath() {
+    spatial.stop();
+    spatial.registry(null);
     audioServer = null;
     try { routedEffect.serverDied(); }
     catch (RuntimeException error) { Log.w("ShengDolby", "Release after server death", error); }
@@ -167,12 +171,15 @@ public final class AtmosApplication extends ContextWrapper {
     HandlerThread thread = new HandlerThread("ShengAtmos");
     thread.start();
     worker = new Handler(thread.getLooper());
+    spatial = new OppoSpatial(this, worker, MEDIA);
+    spatialWanted = preferences.getBoolean("oreality.spatial", false);
     routedEffect = new RoutedEffect(this::availableImplementation, () -> hvsEndpoint, this::speakerLevel, this::watch);
     shengTone = new ShengTone(worker, preferences, this::onToneStateChanged);
     serverDeath = () -> worker.post(this::onAudioServerDeath);
     getSystemService(AudioManager.class).registerAudioPlaybackCallback(
         new AudioManager.AudioPlaybackCallback() {
           @Override public void onPlaybackConfigChanged(java.util.List<AudioPlaybackConfiguration> configs) {
+            spatial.refresh();
             if (desiredEffect == EFFECT_HISTEN && state.selectedEffect == EFFECT_HISTEN) {
               boolean media = hasActiveMedia(configs);
               if (media != histenMediaPlaying) {
@@ -195,6 +202,8 @@ public final class AtmosApplication extends ContextWrapper {
         if (desiredEffect == EFFECT_OREALITY && workerGeneration == requestGeneration
             && routedEffect.isORealitySpeaker() && intent.getIntExtra(AudioManager.EXTRA_VOLUME_STREAM_TYPE, -1)
                 == AudioManager.STREAM_MUSIC) {
+          syncSpatial();
+          spatial.refresh();
           try { routedEffect.syncSpeakerLevel(); }
           catch (RuntimeException error) {
             Log.w("ShengDolby", "Rechecking OReality after volume change", error);
@@ -207,6 +216,10 @@ public final class AtmosApplication extends ContextWrapper {
       try {
         getSystemService(AudioManager.class).addOnDevicesForAttributesChangedListener(
             MEDIA, worker::post, (attributes, devices) -> {
+              if (desiredEffect == EFFECT_OREALITY) {
+                spatial.route();
+                if (spatial.hint != 0) spatial.stop();
+              }
               if (isRouted(desiredEffect) || desiredEffect == EFFECT_BOSE) applyEffect();
               else availableImplementation(desiredEffect);
             });
@@ -216,6 +229,31 @@ public final class AtmosApplication extends ContextWrapper {
       }
       applyEffect();
     });
+  }
+
+  boolean spatialWanted() { return spatialWanted; }
+  int spatialHint() { return spatial.hint; }
+  String spatialStatus() { return spatial.summary; }
+  void setSpatialWanted(boolean wanted) {
+    long generation = requestGeneration;
+    worker.post(() -> {
+      if (generation != requestGeneration || generation != workerGeneration || desiredEffect != EFFECT_OREALITY
+          || !state.ready || state.selectedEffect != EFFECT_OREALITY) return;
+      spatial.route();
+      if (wanted && (spatial.hint != 0 || !routedEffect.isORealitySpeaker())) return;
+      if (!preferences.edit().putBoolean("oreality.spatial", wanted).commit()) return;
+      spatialWanted = wanted;
+      syncSpatial();
+    });
+  }
+
+  private void syncSpatial() {
+    if (state.ready && !state.failed && desiredEffect == EFFECT_OREALITY && state.selectedEffect == EFFECT_OREALITY
+        && workerGeneration == requestGeneration) {
+      spatial.route();
+      if (spatialWanted && spatial.hint == 0 && routedEffect.isORealitySpeaker()) { spatial.select(); return; }
+    }
+    spatial.stop();
   }
 
   int boseAvailabilityHint() { return boseRouteHint; }
@@ -298,6 +336,7 @@ public final class AtmosApplication extends ContextWrapper {
     headphonesRegistered = speakerRegistered = histenRegistered = hvsRegistered = viperRegistered = false;
     viperRouteHint = R.string.effect_picker_unavailable;
     var descriptors = AudioEffect.queryEffects();
+    spatial.registry(descriptors);
     if (descriptors != null) for (var descriptor : descriptors) {
       headphonesRegistered |= OReality.HEADPHONES.equals(descriptor.uuid);
       viperRegistered |= RoutedEffect.VIPER_SPEAKER.equals(descriptor.uuid);
@@ -543,6 +582,7 @@ public final class AtmosApplication extends ContextWrapper {
   }
 
   private void invalidate(boolean failed) {
+    spatial.stop();
     worker.removeCallbacks(checkHisten);
     histenAttempt = 0;
     State old = state;
@@ -627,6 +667,7 @@ public final class AtmosApplication extends ContextWrapper {
     } else {
       worker.removeCallbacks(checkHisten);
     }
+    syncSpatial();
     // The selection is already verified and committed before optional EQ setup.
     if (workerGeneration == requestGeneration) shengTone.activate(mode);
   }
