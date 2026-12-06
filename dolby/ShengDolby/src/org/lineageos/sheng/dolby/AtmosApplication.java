@@ -154,11 +154,14 @@ public final class AtmosApplication extends ContextWrapper {
   public void setToneBand(int band, int level) {
     final long generation = requestGeneration;
     State source = state;
-    if (source.tone != null)
-      worker.post(
-          () -> {
-            if (toneAllowed(generation, source.selectedEffect)) shengTone.setBand(band, level);
-          });
+    if (source.tone == null || band < 0 || band >= source.tone.levels.length) return;
+    AtomicLong sequence = parameterVersions.computeIfAbsent("toneBand." + band, k -> new AtomicLong());
+    long edit = sequence.incrementAndGet();
+    worker.post(() -> {
+      if (sequence.get() == edit && toneAllowed(generation, source.selectedEffect)) {
+        shengTone.setBand(band, level);
+      }
+    });
   }
 
   public void resetTone() {

@@ -329,12 +329,24 @@ final class ShengToneControls {
         }
         for (int i = 0; i < sliders.length; i++) {
             if (sliders[i] != tracking) {
-                sliders[i].setProgress(state.levels[i] - state.minLevel);
+                sliders[i].setProgress(scaleGain(state.levels[i], state, true) - state.minLevel);
                 showLevel(i, state, state.levels[i]);
             }
         }
     }
 
+    // Give the sheng speaker EQ more travel in gain around flat, where small edits start.
+    // The label always shows the actual level. Invert the mapping on readback.
+    private int scaleGain(int value, ShengTone.State state, boolean inverse) {
+        if (app.getState().selectedEffect != MiSoundAudition.XIAOMI || value == 0) return value;
+        int limit = value < 0 ? -state.minLevel : state.maxLevel;
+        if (limit <= 0) return 0;
+        double x = Math.min(1.0, (double) Math.abs(value) / limit);
+        // Piecewise linear: the first quarter of travel covers half the available gain.
+        double y = inverse ? (x <= 0.5 ? x / 2 : 0.25 + (x - 0.5) * 1.5)
+                           : (x <= 0.25 ? 2 * x : 0.5 + (x - 0.25) * (2.0 / 3.0));
+        return Integer.signum(value) * (int) Math.round(limit * y);
+    }
     private void addBand(LinearLayout content, int index, ShengTone.State state) {
         LinearLayout line = new LinearLayout(activity);
         line.setGravity(Gravity.CENTER_VERTICAL);
@@ -354,7 +366,7 @@ final class ShengToneControls {
         final int band = index;
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                int level = state.minLevel + progress;
+                int level = scaleGain(state.minLevel + progress, state, false);
                 showLevel(band, bound, level);
                 if (fromUser) applyBand(band, seekBar, level);
             }
@@ -366,11 +378,11 @@ final class ShengToneControls {
                 if (tracking != seekBar) return;
                 tracking = null;
                 if (seekBar.getProgress() != touchStart)
-                    applyBand(band, seekBar, state.minLevel + seekBar.getProgress());
+                    applyBand(band, seekBar, scaleGain(state.minLevel + seekBar.getProgress(), state, false));
             }
         });
         showLevel(index, state, state.levels[index]);
-        bar.setProgress(state.levels[index] - state.minLevel);
+        bar.setProgress(scaleGain(state.levels[index], state, true) - state.minLevel);
     }
 
     private void applyBand(int band, SeekBar view, int level) {

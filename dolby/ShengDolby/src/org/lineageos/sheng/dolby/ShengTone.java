@@ -153,8 +153,17 @@ public final class ShengTone {
       if (!editable() || band < 0 || band >= state.levels.length) return;
       int clamped = Math.max(state.minLevel, Math.min(state.maxLevel, level));
       equalizer.setBandLevel((short) band, (short) clamped);
-      // Some engines quantize to whole dB. Persist and display the actual mB readback.
-      capture(-1, null);
+      int[] levels = state.levels.clone();
+      levels[band] = equalizer.getBandLevel((short) band);
+      if (!equalizer.hasControl() || !equalizer.getEnabled()) {
+        publish(null);
+        return;
+      }
+      if (state.preset == -1 && Arrays.equals(state.levels, levels)) return;
+      State next = new State(state.presets, -1, new short[]{(short)state.minLevel, (short)state.maxLevel},
+          state.frequenciesHz, levels);
+      saveCurve(next.preset, levels);
+      publish(next);
     } catch (RuntimeException | LinkageError e) {
       fail("edit band", e);
     }
@@ -187,15 +196,12 @@ public final class ShengTone {
     }
     int[] frequencies = new int[bands];
     int[] levels = new int[bands];
-    StringBuilder saved = new StringBuilder();
     for (short i = 0; i < bands; i++) {
       frequencies[i] = equalizer.getCenterFreq(i) / 1000;
       levels[i] = equalizer.getBandLevel(i);
       if (levels[i] < range[0] || levels[i] > range[1]) {
         throw new IllegalStateException("Invalid EQ band level");
       }
-      if (i != 0) saved.append(',');
-      saved.append(levels[i]);
     }
     if (!equalizer.hasControl() || !equalizer.getEnabled()) {
       publish(null);
@@ -204,12 +210,21 @@ public final class ShengTone {
     if (expected != null && !Arrays.equals(levels, expected)) {
       throw new IllegalStateException("EQ curve readback mismatch");
     }
+    saveCurve(preset, levels);
+    publish(new State(names, preset, range, frequencies, levels));
+  }
+
+  private void saveCurve(int preset, int[] levels) {
+    StringBuilder saved = new StringBuilder();
+    for (int level : levels) {
+      if (saved.length() != 0) saved.append(',');
+      saved.append(level);
+    }
     preferences
         .edit()
         .putInt(key("preset"), preset)
         .putString(key("levels"), saved.toString())
         .apply();
-    publish(new State(names, preset, range, frequencies, levels));
   }
 
   private void publish(State value) {
