@@ -3,6 +3,7 @@ package org.lineageos.sheng.dolby;
 
 import android.media.AudioDeviceInfo;
 import android.media.AudioSystem;
+import android.media.AudioManager;
 import java.util.UUID;
 
 /** OPPO implementation UUIDs and factory speaker volume table. */
@@ -11,10 +12,12 @@ final class OReality {
   static final UUID HEADPHONES = UUID.fromString("fa3eb8d7-a19d-49d5-9ad4-b41d34e06072");
   static final UUID SPEAKER = UUID.fromString("4a61ce36-301b-45e6-92a2-96053c60925f");
 
-  static int mediaEndpointType(int type, int internalType) {
+  static int mediaEndpointType(int type, int internalType, int category) {
     // Android groups headphones, speakers and unknown classic sinks under A2DP.
     if (type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
-        && internalType != AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES)
+        && internalType != AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES
+        && !(internalType == AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP
+            && category == AudioManager.AUDIO_DEVICE_CATEGORY_HEADPHONES))
       return AudioDeviceInfo.TYPE_UNKNOWN;
     return type;
   }

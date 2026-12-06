@@ -1,0 +1,5 @@
+<exceptions>
+    <exception package="org.lineageos.sheng.dolby">
+        <permission name="android.permission.BLUETOOTH_CONNECT" fixed="false" />
+    </exception>
+</exceptions>

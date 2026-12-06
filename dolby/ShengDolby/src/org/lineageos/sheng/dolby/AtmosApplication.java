@@ -215,10 +215,16 @@ public final class AtmosApplication extends ContextWrapper {
   private int mediaOutputType() {
     if (!monitoringRoute) return AudioDeviceInfo.TYPE_UNKNOWN;
     try {
-      var outputs = getSystemService(AudioManager.class).getDevicesForAttributes(MEDIA);
+      var audio = getSystemService(AudioManager.class);
+      var outputs = audio.getDevicesForAttributes(MEDIA);
       if (outputs.size() == 1) {
         var device = outputs.get(0);
-        return OReality.mediaEndpointType(device.getType(), device.getInternalType());
+        int category = AudioManager.AUDIO_DEVICE_CATEGORY_UNKNOWN;
+        if (device.getInternalType() == android.media.AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP
+            && android.bluetooth.BluetoothAdapter.checkBluetoothAddress(device.getAddress())) {
+          category = audio.getBluetoothAudioDeviceCategory(device.getAddress());
+        }
+        return OReality.mediaEndpointType(device.getType(), device.getInternalType(), category);
       }
     } catch (RuntimeException error) {
       Log.w("ShengDolby", "Unable to read media route", error);
