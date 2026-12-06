@@ -1,0 +1,11 @@
+<resources>
+    <!-- PackageManager caches these manifest resources from the installed sheng image. -->
+    <public type="bool" name="sheng_qs_supported" id="0x7f020000" />
+    <public type="drawable" name="ic_sound_effects" id="0x7f040001" />
+    <public type="drawable" name="ic_dolby_qs" id="0x7f040004" />
+    <public type="mipmap" name="ic_launcher" id="0x7f050000" />
+    <public type="string" name="app_name" id="0x7f060000" />
+    <public type="string" name="sound_effects_title" id="0x7f060030" />
+    <public type="string" name="settings_summary" id="0x7f06002f" />
+    <public type="style" name="ShengDolbyTheme" id="0x7f070000" />
+</resources>
