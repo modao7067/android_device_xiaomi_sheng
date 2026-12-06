@@ -68,6 +68,17 @@ static struct sheng_spatial_status snapshot(void) {
   CHECK(state.version == 1 && state.io == 1 && state.instance_id);
   return state;
 }
+static struct sheng_spatial_diagnostics diagnostics(void) {
+  struct sheng_spatial_diagnostics diag;
+  uint32_t req[] = {0, 4, sizeof(diag), SHENG_SPATIAL_PARAM_DIAGNOSTICS};
+  uint32_t reply[4 + sizeof(diag) / 4] = {}, len = sizeof(reply);
+  CHECK(!(*h)->command(h, EFFECT_CMD_GET_PARAM, sizeof(req), req, &len, reply));
+  CHECK(len == sizeof(reply) && !reply[0] && reply[1] == 4 &&
+        reply[2] == sizeof(diag) && reply[3] == req[3]);
+  memcpy(&diag, reply + 4, sizeof(diag));
+  CHECK(diag.version == 1 && diag.instance_id == snapshot().instance_id);
+  return diag;
+}
 static void pending(void) {
   float in[12] = {1.f}, out[2] = {11, -11};
   audio_buffer_t a = {.frameCount = 1, .f32 = in},
@@ -129,6 +140,12 @@ int main(int argc, char **argv) {
       add ? EFFECT_BUFFER_ACCESS_ACCUMULATE : EFFECT_BUFFER_ACCESS_WRITE;
   cfg.outputCfg.channels = 0x33;
   CHECK(status(EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg)) == -EINVAL);
+  struct sheng_spatial_diagnostics diag = diagnostics();
+  CHECK(diag.config_count == 1 && diag.config_status == -EINVAL &&
+        !(diag.state_flags & SHENG_DIAG_CONFIGURED));
+  CHECK(diag.input.channels == mask && diag.output.channels == 0x33 &&
+        diag.input.rate == 48000 &&
+        diag.output.valid_fields == EFFECT_CONFIG_ALL);
   cfg.outputCfg.channels = 3;
   cfg.inputCfg.samplingRate = 44100;
   CHECK(status(EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg)) == -EINVAL);
@@ -153,6 +170,26 @@ int main(int argc, char **argv) {
       [2] = 3, [4] = 0x33, [6] = 0x3f, [8] = 0x63f, [12] = 0x2d63f}[request];
   tune.cap = 0;
   CHECK(tuning(&tune, sizeof(tune)) == -ENOTSUP);
+  uint32_t inputDevice = AUDIO_DEVICE_IN_BUILTIN_MIC;
+  CHECK((*h)->command(h, EFFECT_CMD_SET_INPUT_DEVICE, 4, &inputDevice, NULL,
+                      NULL) == -ENOTSUP);
+  CHECK(tuning(&tune, sizeof(tune)) == -ENOTSUP);
+  uint32_t fd = 1;
+  CHECK((*h)->command(h, EFFECT_CMD_DUMP, 4, &fd, NULL, NULL) == -ENOTSUP);
+  diag = diagnostics();
+  CHECK(diag.config_status == 0 && diag.input.channels == mask &&
+        diag.output.channels == 3 &&
+        diag.input.format == AUDIO_FORMAT_PCM_FLOAT &&
+        diag.output.access == cfg.outputCfg.accessMode);
+  CHECK(diag.state_flags == SHENG_DIAG_CONFIGURED &&
+        !diag.output_device_count && diag.input_device_count == 1 &&
+        diag.input_device == inputDevice && snapshot().device == 0);
+  CHECK(diag.tuning_count == 2 && diag.tuning_status == -ENOTSUP &&
+        diag.control_error.command == EFFECT_CMD_SET_PARAM &&
+        diag.control_error.key == SHENG_SPATIAL_PARAM_TUNING &&
+        diag.control_error.status == -ENOTSUP &&
+        diag.optional_error.command == EFFECT_CMD_DUMP &&
+        diag.optional_error.status == -ENOTSUP);
   CHECK(status(EFFECT_CMD_ENABLE, NULL, 0) == -ENOTSUP);
   CHECK(!route(AUDIO_DEVICE_OUT_SPEAKER));
   int reply = 0;
@@ -250,6 +287,10 @@ int main(int argc, char **argv) {
   CHECK(start.instance_id != previousInstance && start.wet_frames == 0 &&
         start.input_signal_callbacks == 0 &&
         start.output_signal_callbacks == 0);
+  diag = diagnostics();
+  CHECK(diag.state_flags == 15 && diag.output_device_count == 1 &&
+        diag.output_device == AUDIO_DEVICE_OUT_SPEAKER && !diag.tuning_status &&
+        diag.tuning_count == 1);
   CHECK(start.flags == SHENG_STATUS_ACTIVE && start.mixer_mask == mask &&
         start.mixer_width == width && start.requested_max == request &&
         start.stream_cap == (request < width ? request : width));

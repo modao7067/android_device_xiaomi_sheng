@@ -32,6 +32,7 @@ typedef struct {
   pthread_mutex_t lock;
   effect_config_t config;
   struct sheng_spatial_status status;
+  struct sheng_spatial_diagnostics diag;
   _Atomic uint32_t busyCallbacks;
   struct sheng_spatial_tuning tuning;
   uint32_t device, trackMax;
@@ -110,7 +111,13 @@ static bool valid_config(const effect_config_t *cfg) {
   }
   return false;
 }
+static struct sheng_buffer_fields raw_fields(const buffer_config_t *c) {
+  return (struct sheng_buffer_fields){c->channels, c->samplingRate, c->format,
+                                      c->accessMode, c->mask};
+}
 static int configure(Instance *s, const effect_config_t *cfg) {
+  s->diag.input = raw_fields(&cfg->inputCfg);
+  s->diag.output = raw_fields(&cfg->outputCfg);
   bool valid = valid_config(cfg);
   if (!valid || !s->configured ||
       s->config.inputCfg.channels != cfg->inputCfg.channels) {
@@ -243,6 +250,14 @@ static int get_param(Instance *s, uint32_t size, const effect_param_t *p,
       s->enabled && s->stream ? s->level : SPATIALIZATION_LEVEL_NONE;
   struct sheng_spatial_status state;
   switch (key) {
+  case SHENG_SPATIAL_PARAM_DIAGNOSTICS:
+    s->diag.state_flags = (s->configured ? SHENG_DIAG_CONFIGURED : 0) |
+                          (s->tuned ? SHENG_DIAG_TUNED : 0) |
+                          (s->enabled ? SHENG_DIAG_ENABLE_REQUESTED : 0) |
+                          (s->level ? SHENG_DIAG_LEVEL_REQUESTED : 0);
+    v = &s->diag;
+    n = sizeof(s->diag);
+    break;
   case SHENG_SPATIAL_PARAM_STATUS:
     state = s->status;
     state.mixer_mask = s->configured ? s->config.inputCfg.channels : 0;
@@ -397,10 +412,23 @@ static int dispatch(Instance *s, uint32_t op, uint32_t size, void *p,
                     uint32_t *len, void *reply) {
   if (op == EFFECT_CMD_GET_PARAM)
     return get_param(s, size, p, len, reply);
+  if (op == EFFECT_CMD_DUMP)
+    return -ENOTSUP; // Optional HIDL debug request has no reply buffer.
+  if (op == EFFECT_CMD_SET_INPUT_DEVICE) {
+    s->diag.input_device_count++;
+    s->diag.input_device = 0;
+    if (!p || size != 4)
+      return -EINVAL;
+    memcpy(&s->diag.input_device, p, 4);
+    return -ENOTSUP; // An input notification cannot authorize speaker output.
+  }
   if (op == EFFECT_CMD_SET_DEVICE) {
+    s->diag.output_device_count++;
+    s->diag.output_device = 0;
     if (!p || size != 4)
       return -EINVAL;
     memcpy(&s->device, p, 4);
+    s->diag.output_device = s->device;
     if (s->device != AUDIO_DEVICE_OUT_SPEAKER) {
       s->trackMax = 0;
       forget_tuning(s);
@@ -461,6 +489,16 @@ static int dispatch(Instance *s, uint32_t op, uint32_t size, void *p,
   *len = sizeof(rc);
   return 0;
 }
+static bool optional_command(uint32_t op, uint32_t key) {
+  if (op == EFFECT_CMD_DUMP || op == EFFECT_CMD_SET_INPUT_DEVICE)
+    return true;
+  if (op == EFFECT_CMD_GET_PARAM)
+    return key == SPATIALIZER_PARAM_SPATIALIZED_CHANNEL_MASKS;
+  return op == EFFECT_CMD_SET_PARAM &&
+         (key == SPATIALIZER_PARAM_DISPLAY_ORIENTATION ||
+          key == SPATIALIZER_PARAM_HINGE_ANGLE ||
+          key == SPATIALIZER_PARAM_FOLD_STATE);
+}
 static int command(effect_handle_t h, uint32_t op, uint32_t size, void *p,
                    uint32_t *len, void *reply) {
   if (!h)
@@ -468,14 +506,35 @@ static int command(effect_handle_t h, uint32_t op, uint32_t size, void *p,
   Instance *s = (Instance *)h;
   pthread_mutex_lock(&s->lock);
   int rc = dispatch(s, op, size, p, len, reply);
-  if (op != EFFECT_CMD_GET_CONFIG && op != EFFECT_CMD_GET_PARAM) {
-    int32_t status = rc;
-    if (!rc && (op == EFFECT_CMD_ENABLE || op == EFFECT_CMD_DISABLE ||
-                op == EFFECT_CMD_SET_PARAM || op == EFFECT_CMD_SET_CONFIG ||
-                op == EFFECT_CMD_INIT))
-      memcpy(&status, reply, sizeof(status));
-    if (status)
-      s->status.last_control_error = status;
+  bool param = op == EFFECT_CMD_SET_PARAM || op == EFFECT_CMD_GET_PARAM;
+  uint32_t key = 0;
+  if (param && p && size >= sizeof(effect_param_t) + 4 &&
+      ((effect_param_t *)p)->psize == 4)
+    memcpy(&key, ((effect_param_t *)p)->data, 4);
+  int32_t status = rc;
+  if (!rc && (param || op == EFFECT_CMD_ENABLE || op == EFFECT_CMD_DISABLE ||
+              op == EFFECT_CMD_SET_CONFIG || op == EFFECT_CMD_INIT))
+    memcpy(&status, reply, sizeof(status));
+  if (op == EFFECT_CMD_SET_CONFIG) {
+    s->diag.config_count++;
+    s->diag.config_status = status;
+    if (!p || size != sizeof(effect_config_t)) {
+      s->diag.input = (struct sheng_buffer_fields){0};
+      s->diag.output = (struct sheng_buffer_fields){0};
+    }
+  }
+  if (op == EFFECT_CMD_SET_PARAM && key == SHENG_SPATIAL_PARAM_TUNING) {
+    s->diag.tuning_count++;
+    s->diag.tuning_status = status;
+  }
+  if (status) {
+    if (op != EFFECT_CMD_GET_CONFIG && op != EFFECT_CMD_GET_PARAM)
+      s->status.last_control_error = status; // Legacy v1 aggregate.
+    struct sheng_command_error e = {op, key, status};
+    if (optional_command(op, key))
+      s->diag.optional_error = e;
+    else
+      s->diag.control_error = e;
   }
   pthread_mutex_unlock(&s->lock);
   return rc;
@@ -521,6 +580,8 @@ static int create(const effect_uuid_t *id, int32_t session, int32_t io,
       ((uint64_t)(uint32_t)getpid() << 32) |
       (1u +
        atomic_fetch_add_explicit(&instance_sequence, 1, memory_order_relaxed));
+  s->diag.version = 1;
+  s->diag.instance_id = s->status.instance_id;
   atomic_init(&s->busyCallbacks, 0);
   s->ops = &ops;
   *out = &s->ops;

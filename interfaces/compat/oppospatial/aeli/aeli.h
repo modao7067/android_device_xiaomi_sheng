@@ -32,3 +32,30 @@ struct sheng_spatial_status {
   uint32_t busy_callbacks;
 };
 _Static_assert(sizeof(struct sheng_spatial_status) == 88, "status wire size");
+
+// Companion to STATUS v1. Numbers are the legacy ABI values as received.
+#define SHENG_SPATIAL_PARAM_DIAGNOSTICS 0x53485003
+#define SHENG_DIAG_CONFIGURED 1u
+#define SHENG_DIAG_TUNED 2u
+#define SHENG_DIAG_ENABLE_REQUESTED 4u
+#define SHENG_DIAG_LEVEL_REQUESTED 8u
+struct sheng_buffer_fields {
+  uint32_t channels, rate, format, access, valid_fields;
+};
+struct sheng_command_error {
+  uint32_t command, key; // key is meaningful only for a parameter command.
+  int32_t status;
+};
+struct sheng_spatial_diagnostics {
+  uint32_t version, state_flags;
+  uint64_t instance_id;
+  uint32_t config_count;
+  int32_t config_status;
+  struct sheng_buffer_fields input, output;
+  uint32_t output_device_count, output_device, input_device_count, input_device;
+  uint32_t tuning_count;
+  int32_t tuning_status;
+  struct sheng_command_error control_error, optional_error;
+};
+_Static_assert(sizeof(struct sheng_spatial_diagnostics) == 112,
+               "diagnostics wire size");

@@ -1,7 +1,7 @@
 {
   "scope": "AELI arm64 local cross-build and QEMU legacy ABI replay",
-  "run": "/root/sheng-pixelos/android/device/xiaomi/sheng/interfaces/compat/oppospatial/aeli/out.znw6ztQP",
-  "library_sha256": "9279a1117b024a72cac87a744837f08133b80eac5f991225478b99ce66e7b28f",
+  "run": "/root/sheng-pixelos/android/device/xiaomi/sheng/interfaces/compat/oppospatial/aeli/out.fjXUpkV7",
+  "library_sha256": "b452f10243f523571f7f72440712904c349139c08e1faf94d7386824b66113f6",
   "pcm_base": "e19482c8d1fefb32090b986ed46905d50437453d",
   "donor_comparison_base": "a3b0dc5a03f632a0c542492bd0eb751e6e262f78",
   "cases": [
@@ -124,7 +124,7 @@
     "Device speaker playback, active output routing and acoustic positions",
     "Real-time scheduling and callback deadlines"
   ],
-  "replay_sha256": "d619467039043e6439d9568e934770e2d1311d3737b5da0f476ea8b26953728f",
+  "replay_sha256": "774348c08eb5f3a6637cceb9f07da5e77e2f397ef5f0048c5c3499f0d6ef531f",
   "command": "bash verify.sh ../out.mapping.of5uGlto ../out.mapping.JMFw5mrq",
   "lifecycle": [
     "Fresh output-stage instance with no inherited tuning; WRITE: ENABLE, LEVEL, tuning; ACCUMULATE: LEVEL, tuning, ENABLE; same-buffer WRITE: tuning, ENABLE, LEVEL",
@@ -157,5 +157,33 @@
     "coverage": "2 banks x 17 index x 26 nominal sheng MUSIC curve dB; 7.1/cap6",
     "aeli_comparisons": "30 prior cases + 52 hashed curve cases + 2 packed stereo 5.1/cap2 fresh donor comparisons",
     "caveat": "No verified sheng policy step -> OEM profile index, measured port gain or live bank selector."
+  },
+  "diagnostics": {
+    "get_key": "0x53485003",
+    "version": 1,
+    "bytes": 112,
+    "tests": "Read attempted and accepted raw configs; distinguish output-device count zero from an input notification; require a sole output speaker; separate required tuning error from optional DUMP; join with the unchanged v1 status by instance ID. All 84 full PCM comparisons passed.",
+    "old_dso_control": {
+      "revision": "53a5d4d",
+      "file": "out.dump.nh5lpwaz/result.log",
+      "reproduction": "HIDL debug DUMP (21), command size 4, no reply. Old control_error moved from 0 to -22 on an otherwise idle handle."
+    },
+    "prior_device_evidence": {
+      "source": "mainline reports/oppo-spatial-pcm-20261207-0046/{attached-flinger.log,retry-control.log,retry-flinger.log,media2-logcat.txt}",
+      "revision": "53a5d4d",
+      "io": 77,
+      "instance": "61619895795714",
+      "device": 2,
+      "mixer_mask": "0x2d63f",
+      "output_mask": "0x3",
+      "cap": 6,
+      "wet_frames": 106560,
+      "nonzero_callbacks": [
+        222,
+        221
+      ],
+      "last_process_error": 0,
+      "interpretation": "First tuning got -95 with no output device. Later successful 5.1 playback. HAL dump for effect 59 and multiple DUMP invalid-argument messages match the reproduced optional command. Historical status did not retain an opcode or effect handle mapping for every error."
+    }
   }
 }
