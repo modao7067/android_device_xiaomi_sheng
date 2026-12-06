@@ -2,29 +2,32 @@
 package org.lineageos.sheng.dolby;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceAttributes;
 import android.media.AudioFormat;
 import android.media.AudioManager;
-import android.media.AudioSystem;
-import android.media.INativeSpatializerCallback;
-import android.media.ISpatializer;
+import android.media.AudioDeviceInfo;
+import android.media.AudioDeviceVolumeManager;
+import android.media.Spatializer;
+import android.media.VolumeInfo;
 import android.media.audiofx.AudioEffect;
 import android.os.Handler;
-import android.os.RemoteException;
 import android.os.SystemClock;
 import android.util.Log;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.util.Arrays;
 import java.util.UUID;
 
-/** Binder ownership, tuning and observations are serialized on the audio worker. */
+/** AudioService owns the native handle. This worker manages only its speaker enrollment. */
 final class OppoSpatial {
     private static final UUID TYPE = UUID.fromString("ccd4cf09-a79d-46c2-9aae-06a1698d6c8f");
     private static final UUID IMPL = UUID.fromString("d82572da-6b88-48c9-a2f2-3a4861713f86");
     private static final int STATUS = 0x53485002, TUNING = 0x53485001;
-    private static final int SPEAKER = AudioSystem.DEVICE_OUT_SPEAKER;
+    private static final AudioDeviceAttributes SPEAKER = new AudioDeviceAttributes(
+            AudioDeviceAttributes.ROLE_OUTPUT, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, "");
+    private static final String ENROLLED = "oreality.spatial.enrolledSpeaker";
+    private static final VolumeInfo MUSIC = new VolumeInfo.Builder(AudioManager.STREAM_MUSIC).build();
     private static final AudioFormat FIVE_ONE = new AudioFormat.Builder().setSampleRate(48000)
             .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_5POINT1).build();
     private final AudioManager audio;
@@ -37,17 +40,41 @@ final class OppoSpatial {
     private OppoSpatialStatus previous;
     private int appliedBank = -1;
     private OppoSpatialStatus appliedOutput;
-    private ISpatializer owner;
+    private final Spatializer spatializer;
+    private final AudioDeviceVolumeManager volumes;
+    private final SpatialSpeakerEnrollment enrollment;
+    private long nextTuningAttempt;
     private long attachBy;
     volatile int hint = R.string.effect_picker_unavailable;
 
     volatile String summary = "";
 
-    OppoSpatial(Context context, Handler worker, AudioAttributes media) {
+    OppoSpatial(Context context, Handler worker, AudioAttributes media, SharedPreferences prefs) {
         this.context = context;
         this.worker = worker;
         this.media = media;
         audio = context.getSystemService(AudioManager.class);
+        spatializer = audio.getSpatializer();
+        volumes = context.getSystemService(AudioDeviceVolumeManager.class);
+        enrollment = new SpatialSpeakerEnrollment() {
+            boolean savedOff() {
+                String saved = android.provider.Settings.Secure.getString(context.getContentResolver(),
+                        android.provider.Settings.Secure.AUDIO_DEVICE_INVENTORY);
+                return speakerSavedOff(saved, SPEAKER.getType(), SPEAKER.getInternalType());
+            }
+            boolean owned() { return prefs.getBoolean(ENROLLED, false); }
+            boolean saveOwnership(boolean owned) {
+                return prefs.edit().putBoolean(ENROLLED, owned).commit();
+            }
+            boolean available() { return spatializer.isAvailableForDevice(SPEAKER); }
+            boolean enabled() {
+                return spatializer.getCompatibleAudioDevices().stream().anyMatch(SPEAKER::equalTypeAddress);
+            }
+            void setEnabledForSpeaker(boolean enabled) {
+                if (enabled) spatializer.addCompatibleAudioDevice(SPEAKER);
+                else spatializer.removeCompatibleAudioDevice(SPEAKER);
+            }
+        };
     }
 
     void registry(AudioEffect.Descriptor[] all) {
@@ -59,21 +86,32 @@ final class OppoSpatial {
         }
     }
 
+    private boolean speakerRoute() {
+        var devices = audio.getDevicesForAttributes(media);
+        return devices.size() == 1 && SPEAKER.equalTypeAddress(devices.get(0));
+    }
+
+    private float verifiedDb() {
+        VolumeInfo volume = volumes.getDeviceVolume(MUSIC, SPEAKER);
+        int step = volume.getVolumeIndex();
+        if (!volume.hasStreamType() || volume.getStreamType() != AudioManager.STREAM_MUSIC
+                || volume.isMuted() || step != 1) return Float.NaN;
+        float db = audio.getStreamVolumeDb(AudioManager.STREAM_MUSIC, step, SPEAKER.getType());
+        return OppoSpatialStatus.verifiedCurve(step, db, volume.getMaxVolumeIndex()) ? db : Float.NaN;
+    }
+
     void route() {
         hint = R.string.effect_picker_unavailable;
         if (!registered) return;
         try {
-            var devices = audio.getDevicesForAttributes(media);
-            if (devices.size() != 1 || devices.get(0).getInternalType() != SPEAKER) {
-                hint = R.string.effect_picker_speaker_only;
-            } else if (AudioSystem.canBeSpatialized(media, FIVE_ONE, devices.toArray(new AudioDeviceAttributes[0]))) {
-                if (android.os.UserHandle.getAppId(android.os.Process.myUid()) >= android.os.Process.FIRST_APPLICATION_UID)
-                    hint = R.string.spatial_uid;
+            if (!speakerRoute()) hint = R.string.effect_picker_speaker_only;
+            else if (enrollment.available() && spatializer.canBeSpatialized(media, FIVE_ONE)) {
+                if (!enrollment.owned() && enrollment.enabled()) hint = R.string.spatial_external;
                 else {
-                    int step = speakerStep();
-                    float db = AudioSystem.getStreamVolumeDB(AudioManager.STREAM_MUSIC, step, SPEAKER);
-                    hint = OppoSpatialStatus.verifiedCurve(step, db, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
-                            ? 0 : R.string.spatial_volume;
+                    // A supported helper with its global feature disabled may have no native handle.
+                    // An attached AudioService owner returns zero here while the route is idle.
+                    spatializer.getOutput();
+                    hint = Float.isFinite(verifiedDb()) ? 0 : R.string.spatial_volume;
                 }
             }
         } catch (RuntimeException error) { Log.w("ShengDolby", "Spatial speaker capability", error); }
@@ -89,45 +127,23 @@ final class OppoSpatial {
         selected = false;
         worker.removeCallbacks(poll);
         release();
-
         summary = "";
     }
 
     private void release() {
-        ISpatializer old = owner;
-        owner = null;
         previous = appliedOutput = null;
         appliedBank = -1;
-
-        if (old == null) return;
-        try { old.setLevel((byte)0); }
-        catch (RemoteException | RuntimeException error) { Log.w("ShengDolby", "Spatial level release", error); }
-        try { old.release(); }
-        catch (RemoteException | RuntimeException error) { Log.w("ShengDolby", "Spatial owner release", error); }
-    }
-
-    private void claim() throws RemoteException {
-        owner = AudioSystem.getSpatializer(new INativeSpatializerCallback.Stub() {
-            public void onLevelChanged(byte level) { }
-            public void onOutputChanged(int output) { } // Poll the current owner's output and status together.
-        });
-        if (owner != null) {
-            if (owner.isHeadTrackingSupported() || !Arrays.equals(owner.getSupportedModes(), new byte[]{1}))
-                throw new IllegalStateException("Unexpected spatializer capabilities");
-            owner.setLevel((byte)1);
-            attachBy = SystemClock.elapsedRealtime() + 5000;
-        }
+        attachBy = 0;
+        nextTuningAttempt = 0;
+        try { enrollment.release(); }
+        catch (RuntimeException error) { Log.w("ShengDolby", "Spatial speaker cleanup", error); }
     }
 
     void refresh() {
         if (selected) observe();
     }
 
-    private int speakerStep() {
-        return AudioSystem.getStreamVolumeIndex(AudioManager.STREAM_MUSIC, SPEAKER);
-    }
-
-    private int playbackState(AudioDeviceAttributes speaker) {
+    private int playbackState() {
         boolean active = false, possible = false;
         for (var player : audio.getActivePlaybackConfigurations()) {
             if (!player.isActive() || player.getAudioAttributes().getUsage() != AudioAttributes.USAGE_MEDIA) continue;
@@ -137,76 +153,71 @@ final class OppoSpatial {
             // Unknown player encoding. A rejection even for linear PCM excludes this layout/usage.
             var format = new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setSampleRate(player.getSampleRate()).setChannelMask(mask).build();
-            possible |= AudioSystem.canBeSpatialized(player.getAudioAttributes(), format,
-                    new AudioDeviceAttributes[]{speaker});
+            possible |= spatializer.canBeSpatialized(player.getAudioAttributes(), format);
         }
         return !active ? R.string.spatial_wait_play : possible ? R.string.spatial_no_frames : R.string.spatial_format;
     }
 
-    private String sample() throws RemoteException {
+    private String sample() {
         route();
         if (hint != 0) {
             release();
             return context.getString(hint, context.getString(R.string.spatial_title));
         }
-        var endpoints = audio.getDevicesForAttributes(media);
-        if (endpoints.size() != 1 || endpoints.get(0).getInternalType() != SPEAKER) {
-            release();
-            return context.getString(R.string.effect_picker_speaker_only, context.getString(R.string.spatial_title));
-        }
-        int status = playbackState(endpoints.get(0));
-        if (status == R.string.spatial_format) {
+        int status = playbackState();
+        if (status == R.string.spatial_format || status == R.string.spatial_wait_play) {
             release();
             return context.getString(status);
         }
-        if (owner == null) claim();
-        if (owner == null) return context.getString(R.string.spatial_busy);
-        int io = owner.getOutput();
-        if (io == 0) {
-            if (appliedOutput != null || SystemClock.elapsedRealtime() > attachBy) release();
+        if (!enrollment.acquire()) return context.getString(R.string.spatial_busy);
+        // isEnabled() describes the routed device. A false value cannot identify who
+        // disabled the global feature. Never turn on all saved routes to claim this one.
+        if (!spatializer.isEnabled()) {
+            release();
+            return context.getString(R.string.spatial_busy);
+        }
+        int io = spatializer.getOutput();
+        if (io <= 0) {
+            long now = SystemClock.elapsedRealtime();
+            if (attachBy == 0) attachBy = now + 5000;
+            if (now >= attachBy) release();
             previous = null;
             return context.getString(R.string.spatial_attach);
         }
+        attachBy = 0;
         byte[] data = new byte[OppoSpatialStatus.SIZE];
-        owner.getParameter(STATUS, data);
+        spatializer.getEffectParameter(STATUS, data);
         var s = new OppoSpatialStatus(data, io);
-        if (owner.getOutput() != io) { release(); return context.getString(R.string.spatial_attach); }
-        int step = AudioSystem.getStreamVolumeIndex(AudioManager.STREAM_MUSIC, SPEAKER);
-        int max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
-        float curve = AudioSystem.getStreamVolumeDB(AudioManager.STREAM_MUSIC, step, SPEAKER);
-        endpoints = audio.getDevicesForAttributes(media);
-        if (endpoints.size() != 1 || endpoints.get(0).getInternalType() != SPEAKER || (s.device != 0 && s.device != SPEAKER)) {
+        if (spatializer.getOutput() != io || !speakerRoute() || (s.device != 0 && s.device != SPEAKER.getInternalType())) {
             release();
-            return context.getString(R.string.effect_picker_speaker_only, context.getString(R.string.spatial_title));
+            return context.getString(R.string.spatial_attach);
         }
-        if (!OppoSpatialStatus.verifiedCurve(step, curve, max)) {
-            release();
-            return context.getString(R.string.spatial_volume);
-        }
-        if (s.unsupportedCap() && status != R.string.spatial_wait_play) status = R.string.spatial_format;
-        if (status == R.string.spatial_format) {
-            release();
-            return context.getString(status);
-        }
+        float curve = verifiedDb();
+        if (!Float.isFinite(curve)) { release(); return context.getString(R.string.spatial_volume); }
+        if (s.unsupportedCap()) { release(); return context.getString(R.string.spatial_format); }
         var display = context.getSystemService(android.hardware.display.DisplayManager.class)
                 .getDisplay(android.view.Display.DEFAULT_DISPLAY);
         if (display == null) { release(); return context.getString(R.string.spatial_unverified); }
         // c17 stationary speaker bank table, in Display rotation order: 1, 0, 1, 0.
         int bank = 1 - (display.getRotation() & 1);
-        if (s.device == SPEAKER && status != R.string.spatial_wait_play &&
-                (!s.sameOutput(appliedOutput) || bank != appliedBank)) {
+        boolean tuned = s.cap > 0 && s.index == 1 && s.db == curve && s.bank == bank;
+        // Some framework failures only produce a log. Retry an unconfirmed tuning with backoff.
+        long now = SystemClock.elapsedRealtime();
+        if (s.device == SPEAKER.getInternalType() && (!s.sameOutput(appliedOutput) || bank != appliedBank
+                || (!tuned && now >= nextTuningAttempt))) {
             // At verified step 1 use the donor integer index directly (level 1).
             // cap=0 follows this output's track metadata. Curve dB was checked against PortVol at 1/25.
             byte[] value = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
-                    .putInt(0).putInt(step).putFloat(curve).putInt(bank).array();
-            owner.setParameter(TUNING, value);
+                    .putInt(0).putInt(1).putFloat(curve).putInt(bank).array();
+            spatializer.setEffectParameter(TUNING, value);
             appliedOutput = s;
             appliedBank = bank;
+            nextTuningAttempt = now + 3000;
             previous = null;
         }
-        if (s.device != SPEAKER || status == R.string.spatial_wait_play) appliedOutput = null;
-        if (status != R.string.spatial_wait_play && s.sameOutput(appliedOutput) && s.advancing(previous)
-                && s.index == step && s.db == curve && s.bank == bank) status = R.string.spatial_wet;
+        if (s.device != SPEAKER.getInternalType()) appliedOutput = null;
+        if (s.sameOutput(appliedOutput) && s.advancing(previous)
+                && tuned) status = R.string.spatial_wet;
         previous = s;
         return context.getString(R.string.spatial_observation, context.getString(status), io, s.frames, curve);
     }
@@ -216,12 +227,12 @@ final class OppoSpatial {
         if (!selected) return;
         String message;
         try { message = sample(); }
-        catch (RemoteException | RuntimeException error) {
+        catch (RuntimeException error) {
             Log.w("ShengDolby", "Spatial output verification", error);
             release();
             message = context.getString(R.string.spatial_unverified);
         }
         summary = message;
-        worker.postDelayed(poll, owner == null ? 4000 : 750);
+        worker.postDelayed(poll, appliedOutput == null ? 2000 : 750);
     }
 }

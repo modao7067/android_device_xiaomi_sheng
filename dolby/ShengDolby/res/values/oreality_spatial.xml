@@ -1,6 +1,6 @@
 <resources>
     <string name="spatial_title">Spatial audio</string>
-    <string name="spatial_uid">Spatial audio requires a system audio controller</string>
+    <string name="spatial_external">%1$s is already enabled in system speaker settings</string>
     <string name="spatial_volume">Speaker attenuation is verified at media volume 1 of 25</string>
     <string name="spatial_busy">Spatializer unavailable or in use. Retrying…</string>
     <string name="spatial_attach">Waiting for speaker output</string>

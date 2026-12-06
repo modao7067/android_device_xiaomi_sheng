@@ -171,7 +171,7 @@ public final class AtmosApplication extends ContextWrapper {
     HandlerThread thread = new HandlerThread("ShengAtmos");
     thread.start();
     worker = new Handler(thread.getLooper());
-    spatial = new OppoSpatial(this, worker, MEDIA);
+    spatial = new OppoSpatial(this, worker, MEDIA, preferences);
     spatialWanted = preferences.getBoolean("oreality.spatial", false);
     routedEffect = new RoutedEffect(this::availableImplementation, () -> hvsEndpoint, this::speakerLevel, this::watch);
     shengTone = new ShengTone(worker, preferences, this::onToneStateChanged);
