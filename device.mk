@@ -553,4 +553,4 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PACKAGES += vendor.qti.hardware.lights-service.sheng
 
 # Stock Histen stream renderer and its verified private musl bundle.
-PRODUCT_PACKAGES += sheng-histend sheng-histen-runtime
+PRODUCT_PACKAGES += sheng-histend sheng-histen-runtime libsheng_histen_speaker_effect
