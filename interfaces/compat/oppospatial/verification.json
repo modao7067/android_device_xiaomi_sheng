@@ -1,0 +1,75 @@
+{
+  "module": "libsheng_oppo_spatial_speaker",
+  "reference": "stock libOplusSpatializerAidl.so speaker parameter loader and block renderer; controlled private session fixture, no Binder",
+  "build": "WSL Android clang-r584948b AArch64 Android API 35, llvm-ar, QEMU Android linker",
+  "passed_streams": 27,
+  "frames_per_stream": 11520,
+  "compared_s32_samples": 622080,
+  "mismatched_samples": 0,
+  "test_volume_db": -9,
+  "channels_in": 4,
+  "channels_out": 2,
+  "zero_input_tail_blocks": 8,
+  "level_measurements": {
+    "0": {
+      "gain_relative_to_index_8": 1.0,
+      "residual_rms_fraction": 0.0
+    },
+    "4": {
+      "gain_relative_to_index_8": 1.0,
+      "residual_rms_fraction": 0.0
+    },
+    "8": {
+      "gain_relative_to_index_8": 1.0,
+      "residual_rms_fraction": 0.0
+    },
+    "12": {
+      "gain_relative_to_index_8": 0.9258988336114526,
+      "residual_rms_fraction": 0.05329750908869271
+    },
+    "15": {
+      "gain_relative_to_index_8": -0.006494085604523694,
+      "residual_rms_fraction": 0.9999750006061329
+    }
+  },
+  "outputs_sha256": {
+    "0-0--1": "91b2e1c3a37caa17f0aa3a88041bdb49870e6578ce41e1a0dc462f03bf752fa7",
+    "0-1--1": "91b2e1c3a37caa17f0aa3a88041bdb49870e6578ce41e1a0dc462f03bf752fa7",
+    "1-0--1": "91b2e1c3a37caa17f0aa3a88041bdb49870e6578ce41e1a0dc462f03bf752fa7",
+    "10-0--1": "91b2e1c3a37caa17f0aa3a88041bdb49870e6578ce41e1a0dc462f03bf752fa7",
+    "11-0--1": "91b2e1c3a37caa17f0aa3a88041bdb49870e6578ce41e1a0dc462f03bf752fa7",
+    "12-0--1": "cb978d03633640bceca58128de347f18f1ecb9729cf002ad3801bd806a06c87d",
+    "12-1--1": "cb978d03633640bceca58128de347f18f1ecb9729cf002ad3801bd806a06c87d",
+    "13-0--1": "cb978d03633640bceca58128de347f18f1ecb9729cf002ad3801bd806a06c87d",
+    "14-0--1": "cb978d03633640bceca58128de347f18f1ecb9729cf002ad3801bd806a06c87d",
+    "15-0--1": "5e142ad458c6888c3df80e9639160a3ef8dd49d5ed44740e3cc41ae522d75c12",
+    "15-1--1": "5e142ad458c6888c3df80e9639160a3ef8dd49d5ed44740e3cc41ae522d75c12",
+    "16-0--1": "5e142ad458c6888c3df80e9639160a3ef8dd49d5ed44740e3cc41ae522d75c12",
+    "2-0--1": "91b2e1c3a37caa17f0aa3a88041bdb49870e6578ce41e1a0dc462f03bf752fa7",
+    "3-0--1": "91b2e1c3a37caa17f0aa3a88041bdb49870e6578ce41e1a0dc462f03bf752fa7",
+    "4-0--1": "91b2e1c3a37caa17f0aa3a88041bdb49870e6578ce41e1a0dc462f03bf752fa7",
+    "4-1--1": "91b2e1c3a37caa17f0aa3a88041bdb49870e6578ce41e1a0dc462f03bf752fa7",
+    "5-0--1": "91b2e1c3a37caa17f0aa3a88041bdb49870e6578ce41e1a0dc462f03bf752fa7",
+    "6-0--1": "91b2e1c3a37caa17f0aa3a88041bdb49870e6578ce41e1a0dc462f03bf752fa7",
+    "7-0--1": "91b2e1c3a37caa17f0aa3a88041bdb49870e6578ce41e1a0dc462f03bf752fa7",
+    "8-0--1": "91b2e1c3a37caa17f0aa3a88041bdb49870e6578ce41e1a0dc462f03bf752fa7",
+    "8-0-0": "dfbdaeeb56631575f30991c41fa21f58763a365c1e52d13782a1434dfc10f0ad",
+    "8-0-1": "4aa72c8705aceb0e94d9d40bec169932749f5fee79ede45d831f3ee3329a1359",
+    "8-0-2": "df07d76d186247fd7bb5f02dd198797fa4b8a29927bed8d47fe04a7ecdf38a60",
+    "8-0-3": "38440901ac728ee0da6fd317094945fc0307c2ae05bd9734c54714fadbb37319",
+    "8-0-4": "ba61c36dd3703f9a8cce36675bb7391e9a6b1ab917ea00c4a3ebf2d7c50c4fcb",
+    "8-1--1": "91b2e1c3a37caa17f0aa3a88041bdb49870e6578ce41e1a0dc462f03bf752fa7",
+    "9-0--1": "91b2e1c3a37caa17f0aa3a88041bdb49870e6578ce41e1a0dc462f03bf752fa7"
+  },
+  "raw_run": "out.jBITSfTU",
+  "build_diagnostics": [
+    "Initial --list of OEM AIDL lacked libvndksupport and then libdl_android. verify.sh includes the frozen product system and bootstrap library paths.",
+    "First compilation reached host glibc limits.h; -nostdlibinc isolates Bionic headers.",
+    "First capture mixed library stdout diagnostics with PCM; dedicated fd 3 and exact-size assertion fixed capture."
+  ],
+  "limitations": [
+    "Controlled built-in speaker session and fixed volume/orientation; no live crossfade or Binder lifecycle.",
+    "Fixed 480-frame API; caller must buffer short input and decide drain duration.",
+    "Direct object/ELF build only; product registration, device playback and Soong target build not tested."
+  ]
+}
