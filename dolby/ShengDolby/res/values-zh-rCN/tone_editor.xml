@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tone_editor_back">返回</string>
+    <string name="tone_editor_eq">均衡器</string>
+    <string name="tone_editor_title">自定义均衡器</string>
+    <string name="tone_editor_flat">恢复平直</string>
+    <string name="tone_editor_choose_style">选择声音风格</string>
+    <string name="tone_editor_edit_custom">编辑自定义均衡器</string>
+    <string name="tone_editor_selected">已选中</string>
+</resources>

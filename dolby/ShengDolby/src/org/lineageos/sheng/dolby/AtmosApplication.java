@@ -18,306 +18,546 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /** Serializes controls and retains the native effect while its page is closed. */
 public final class AtmosApplication extends ContextWrapper {
-    private static final UUID DAP = UUID.fromString("9d4921da-8225-4f29-aefa-39537a04bcaa");
-    private static final UUID TYPE_NULL = UUID.fromString("ec7178ec-e5e1-4432-a3f4-4657e6795210");
-    static final int EFFECT_UNKNOWN = -1, EFFECT_OFF = 0, EFFECT_XIAOMI = 1, EFFECT_HARMAN = 2, EFFECT_DOLBY = 3;
-    private static final UUID MI_SOUND = UUID.fromString("5b8e36a5-144a-4c38-b1d7-0002a5d5c51b");
-    private static final int[] PARAMETERS = {104, 105, 106, 108, 110};
-    public static final class State {
-        public final long version;
-        public final boolean requested, active, ready, failed, dialog;
-        public final int selectedEffect;
-        public final int profile, ieq, dialogAmount;
-        public final int[] gains;
-        State(long v, boolean wanted, boolean on, boolean valid, boolean error, int selected,
-                int mode, int tone, boolean voice, int amount, int[] bands) {
-            version = v; requested = wanted; active = on; ready = valid; failed = error; selectedEffect = selected;
-            profile = mode; ieq = tone; dialog = voice; dialogAmount = amount; gains = bands.clone();
-        }
+  private static final UUID DAP = UUID.fromString("9d4921da-8225-4f29-aefa-39537a04bcaa");
+  private static final UUID TYPE_NULL = UUID.fromString("ec7178ec-e5e1-4432-a3f4-4657e6795210");
+  static final int EFFECT_UNKNOWN = -1,
+      EFFECT_OFF = 0,
+      EFFECT_XIAOMI = 1,
+      EFFECT_HARMAN = 2,
+      EFFECT_DOLBY = 3;
+  private static final UUID MI_SOUND = UUID.fromString("5b8e36a5-144a-4c38-b1d7-0002a5d5c51b");
+  private static final int[] PARAMETERS = {104, 105, 106, 108, 110};
+
+  public static final class State {
+    public final long version;
+    public final boolean requested, active, ready, failed, dialog;
+    public final int selectedEffect;
+    public final int profile, ieq, dialogAmount;
+    public final int[] gains;
+    public final ShengTone.State tone;
+
+    State(
+        long v,
+        boolean wanted,
+        boolean on,
+        boolean valid,
+        boolean error,
+        int selected,
+        int mode,
+        int toneMode,
+        boolean voice,
+        int amount,
+        int[] bands) {
+      this(v, wanted, on, valid, error, selected, mode, toneMode, voice, amount, bands, null);
     }
-    private volatile State state = new State(0, true, false, false, false, EFFECT_UNKNOWN, 0, 1, false, 6, new int[20]);
-    // Only the audio worker mutates the handles, persisted selection and published state.
-    private int desiredEffect, committedEffect;
-    private volatile long requestGeneration;
-    private long workerGeneration;
-    private int desiredProfile;
-    private boolean restored;
-    private SharedPreferences preferences;
-    private Handler worker;
-    private AudioEffect effect;
-    private AudioEffect miSound;
-    private IBinder audioServer;
-    private long version;
-    private final ConcurrentHashMap<String, AtomicLong> parameterVersions = new ConcurrentHashMap<>();
-    private final Runnable reconcile = this::applyEffect;
-    private final IBinder.DeathRecipient serverDeath = () -> worker.post(() -> {
-        audioServer = null;
-        if (effect != null) {
-            try { effect.release(); } catch (RuntimeException ignored) { }
-            effect = null;
-        }
-        if (miSound != null) {
-            try { miSound.release(); } catch (RuntimeException ignored) { }
-            miSound = null;
-        }
-        invalidate(false);
-        restored = false;
-        worker.removeCallbacks(reconcile);
-        worker.postDelayed(reconcile, 1000);
-    });
-    public AtmosApplication(Context context) {
-        super(context);
-        preferences = createDeviceProtectedStorageContext().getSharedPreferences("atmos", MODE_PRIVATE);
-        int legacy = preferences.getBoolean("enabled", true) ? EFFECT_DOLBY : EFFECT_OFF;
-        committedEffect = preferences.getInt("selected_effect", legacy);
-        if (!supported(committedEffect)) committedEffect = legacy;
-        desiredEffect = committedEffect;
-        desiredProfile = preferences.getInt("profile", -1);
-        HandlerThread thread = new HandlerThread("ShengAtmos"); thread.start();
-        worker = new Handler(thread.getLooper()); worker.post(reconcile);
+
+    State(
+        long v,
+        boolean wanted,
+        boolean on,
+        boolean valid,
+        boolean error,
+        int selected,
+        int mode,
+        int toneMode,
+        boolean voice,
+        int amount,
+        int[] bands,
+        ShengTone.State toneState) {
+      version = v;
+      requested = wanted;
+      active = on;
+      ready = valid;
+      failed = error;
+      selectedEffect = selected;
+      profile = mode;
+      ieq = toneMode;
+      dialog = voice;
+      dialogAmount = amount;
+      gains = bands.clone();
+      tone = toneState;
     }
-    public State getState() { return state; }
-    private final Handler ui = new Handler(android.os.Looper.getMainLooper());
-    private final java.util.concurrent.CopyOnWriteArrayList<java.util.function.Consumer<State>>
-            listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
-    public void addListener(java.util.function.Consumer<State> listener) {
-        listeners.addIfAbsent(listener);
+  }
+
+  private volatile State state =
+      new State(0, true, false, false, false, EFFECT_UNKNOWN, 0, 1, false, 6, new int[20]);
+  // Only the audio worker mutates the handles, persisted selection and published state.
+  private int desiredEffect, committedEffect;
+  private volatile long requestGeneration;
+  private long workerGeneration;
+  private int desiredProfile;
+  private boolean restored;
+  private SharedPreferences preferences;
+  private final Handler worker;
+  private AudioEffect effect;
+  private AudioEffect miSound;
+  private IBinder audioServer;
+  private long version;
+  private final ConcurrentHashMap<String, AtomicLong> parameterVersions = new ConcurrentHashMap<>();
+  private final ShengTone shengTone;
+
+  private final Runnable reconcile = this::applyEffect;
+  private final IBinder.DeathRecipient serverDeath;
+
+  private void onAudioServerDeath() {
+    audioServer = null;
+    if (effect != null) {
+      try {
+        effect.release();
+      } catch (RuntimeException ignored) {
+      }
+      effect = null;
     }
-    public void removeListener(java.util.function.Consumer<State> listener) {
-        listeners.remove(listener);
+    if (miSound != null) {
+      try {
+        miSound.release();
+      } catch (RuntimeException ignored) {
+      }
+      miSound = null;
     }
-    private void publishState() {
-        final State value = state;
-        ui.post(() -> {
-            if (value != state) return;
-            for (java.util.function.Consumer<State> listener : listeners) listener.accept(value);
+    invalidate(false);
+    restored = false;
+    worker.removeCallbacks(reconcile);
+    worker.postDelayed(reconcile, 1000);
+  }
+
+  public AtmosApplication(Context context) {
+    super(context);
+    preferences = createDeviceProtectedStorageContext().getSharedPreferences("atmos", MODE_PRIVATE);
+    int legacy = preferences.getBoolean("enabled", true) ? EFFECT_DOLBY : EFFECT_OFF;
+    committedEffect = preferences.getInt("selected_effect", legacy);
+    if (!supported(committedEffect)) committedEffect = legacy;
+    desiredEffect = committedEffect;
+    desiredProfile = preferences.getInt("profile", -1);
+    HandlerThread thread = new HandlerThread("ShengAtmos");
+    thread.start();
+    worker = new Handler(thread.getLooper());
+    shengTone = new ShengTone(worker, preferences, this::onToneStateChanged);
+    serverDeath = () -> worker.post(this::onAudioServerDeath);
+    worker.post(reconcile);
+  }
+
+  public State getState() {
+    return state;
+  }
+
+  public void setTonePreset(int preset) {
+    final long generation = requestGeneration;
+    State source = state;
+    if (source.tone != null)
+      worker.post(
+          () -> {
+            if (toneAllowed(generation, source.selectedEffect)) shengTone.setPreset(preset);
+          });
+  }
+
+  public void setToneBand(int band, int level) {
+    final long generation = requestGeneration;
+    State source = state;
+    if (source.tone != null)
+      worker.post(
+          () -> {
+            if (toneAllowed(generation, source.selectedEffect)) shengTone.setBand(band, level);
+          });
+  }
+
+  public void resetTone() {
+    final long generation = requestGeneration;
+    State source = state;
+    if (source.tone != null)
+      worker.post(
+          () -> {
+            if (toneAllowed(generation, source.selectedEffect)) shengTone.reset();
+          });
+  }
+
+  private boolean toneAllowed(long generation, int selected) {
+    return generation == requestGeneration
+        && workerGeneration == generation
+        && state.ready
+        && selected == desiredEffect
+        && selected == state.selectedEffect
+        && state.tone != null;
+  }
+
+  private void onToneStateChanged() {
+    State old = state;
+    ShengTone.State value =
+        old.ready && old.selectedEffect == desiredEffect && workerGeneration == requestGeneration
+            ? shengTone.getState(desiredEffect)
+            : null;
+    if (old.tone == value) return;
+    state =
+        new State(
+            ++version,
+            old.requested,
+            old.active,
+            old.ready,
+            old.failed,
+            old.selectedEffect,
+            old.profile,
+            old.ieq,
+            old.dialog,
+            old.dialogAmount,
+            old.gains,
+            value);
+    publishState();
+  }
+
+  private final Handler ui = new Handler(android.os.Looper.getMainLooper());
+  private final java.util.concurrent.CopyOnWriteArrayList<java.util.function.Consumer<State>>
+      listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+  public void addListener(java.util.function.Consumer<State> listener) {
+    listeners.addIfAbsent(listener);
+  }
+
+  public void removeListener(java.util.function.Consumer<State> listener) {
+    listeners.remove(listener);
+  }
+
+  private void publishState() {
+    final State value = state;
+    ui.post(
+        () -> {
+          if (value != state) return;
+          for (java.util.function.Consumer<State> listener : listeners) listener.accept(value);
         });
-    }
-    public void setRequested(boolean enabled) { setSelectedEffect(enabled ? EFFECT_DOLBY : EFFECT_OFF); }
-    private static boolean supported(int mode) {
-        return mode == EFFECT_DOLBY || mode == EFFECT_XIAOMI || mode == EFFECT_OFF;
-    }
-    public synchronized void setSelectedEffect(int mode) {
-        if (!supported(mode)) return;
-        long generation = ++requestGeneration;
-        worker.post(() -> {
-            if (generation != requestGeneration) return;
-            workerGeneration = generation;
-            desiredEffect = mode;
-            invalidate(false);
-            applyEffect();
+  }
+
+  public void setRequested(boolean enabled) {
+    setSelectedEffect(enabled ? EFFECT_DOLBY : EFFECT_OFF);
+  }
+
+  private static boolean supported(int mode) {
+    return mode == EFFECT_DOLBY || mode == EFFECT_XIAOMI || mode == EFFECT_OFF;
+  }
+
+  static boolean supportsTone(int mode) {
+    return supported(mode) && mode != EFFECT_OFF && mode != EFFECT_UNKNOWN;
+  }
+
+  public synchronized void setSelectedEffect(int mode) {
+    if (!supported(mode)) return;
+    long generation = ++requestGeneration;
+    worker.post(
+        () -> {
+          if (generation != requestGeneration) return;
+          workerGeneration = generation;
+          desiredEffect = mode;
+          invalidate(false);
+          applyEffect();
         });
-    }
-    public void setProfile(int profile) {
-        if (profile != 0 && profile != 1 && profile != 2 && profile != 3 && profile != 8) return;
-        worker.post(() -> {
+  }
+
+  public void setProfile(int profile) {
+    if (profile != 0 && profile != 1 && profile != 2 && profile != 3 && profile != 8) return;
+    worker.post(
+        () -> {
+          if (!state.active || workerGeneration != requestGeneration) return;
+          desiredProfile = profile;
+          preferences.edit().putInt("profile", profile).apply();
+          restored = false;
+          applyEffect();
+        });
+  }
+
+  public void setParameter(int parameter, int... values) {
+    final int profile = state.profile;
+    final int[] data = values.clone();
+    final AtomicLong generation =
+        parameterVersions.computeIfAbsent(key(profile, parameter), unused -> new AtomicLong());
+    final long sequence = generation.incrementAndGet();
+    worker.post(
+        () -> {
+          if (generation.get() != sequence
+              || !state.active
+              || workerGeneration != requestGeneration) return;
+          try {
+            if (effect == null || !effect.hasControl())
+              throw new IllegalStateException("No DAP control");
+            StockDms.setParameter(effect, profile, parameter, data);
+            if (parameter == StockDms.GAINS) {
+              StockDms.setParameter(effect, profile, StockDms.GEQ, 1);
+            }
+            worker.postDelayed(
+                () -> {
+                  if (generation.get() != sequence
+                      || !state.active
+                      || workerGeneration != requestGeneration) return;
+                  try {
+                    if (!Arrays.equals(data, StockDms.getParameter(effect, profile, parameter)))
+                      throw new IllegalStateException("Parameter readback mismatch: " + parameter);
+                    remember(profile, parameter, data);
+                    if (parameter == StockDms.GAINS) remember(profile, StockDms.GEQ, new int[] {1});
+                    readState(false);
+                    Log.i(
+                        "ShengDolby",
+                        "Verified profile="
+                            + profile
+                            + " parameter="
+                            + parameter
+                            + " values="
+                            + Arrays.toString(data));
+                  } catch (RuntimeException error) {
+                    reportError(error);
+                  }
+                },
+                150);
+          } catch (RuntimeException error) {
+            reportError(error);
+          }
+        });
+  }
+
+  public void resetProfile() {
+    final int profile = state.profile;
+    worker.post(
+        () -> {
+          try {
             if (!state.active || workerGeneration != requestGeneration) return;
-            desiredProfile = profile;
-            preferences.edit().putInt("profile", profile).apply();
-            restored = false; applyEffect();
+            StockDms.resetProfile(effect, profile);
+            StockDms.setParameter(effect, profile, StockDms.GAINS, new int[20]);
+            SharedPreferences.Editor edit = preferences.edit();
+            for (int parameter : PARAMETERS) edit.remove(key(profile, parameter));
+            edit.apply();
+            worker.postDelayed(
+                () -> {
+                  try {
+                    readState(false);
+                  } catch (RuntimeException error) {
+                    reportError(error);
+                  }
+                },
+                150);
+          } catch (RuntimeException error) {
+            reportError(error);
+          }
         });
+  }
+
+  private String key(int profile, int parameter) {
+    return "param." + profile + "." + parameter;
+  }
+
+  private void remember(int profile, int parameter, int[] data) {
+    StringBuilder value = new StringBuilder();
+    for (int item : data) {
+      if (value.length() != 0) value.append(',');
+      value.append(item);
     }
-    public void setParameter(int parameter, int... values) {
-        final int profile = state.profile;
-        final int[] data = values.clone();
-        final AtomicLong generation = parameterVersions.computeIfAbsent(key(profile, parameter),
-                unused -> new AtomicLong());
-        final long sequence = generation.incrementAndGet();
-        worker.post(() -> {
-            if (generation.get() != sequence || !state.active || workerGeneration != requestGeneration) return;
-            try {
-                if (effect == null || !effect.hasControl()) throw new IllegalStateException("No DAP control");
-                StockDms.setParameter(effect, profile, parameter, data);
-                if (parameter == StockDms.GAINS) {
-                    StockDms.setParameter(effect, profile, StockDms.GEQ, 1);
-                }
-                worker.postDelayed(() -> {
-                    if (generation.get() != sequence || !state.active || workerGeneration != requestGeneration) return;
-                    try {
-                        if (!Arrays.equals(data, StockDms.getParameter(effect, profile, parameter)))
-                            throw new IllegalStateException("Parameter readback mismatch: " + parameter);
-                        remember(profile, parameter, data);
-                        if (parameter == StockDms.GAINS) remember(profile, StockDms.GEQ, new int[]{1});
-                        readState(false);
-                        Log.i("ShengDolby", "Verified profile=" + profile + " parameter=" + parameter
-                                + " values=" + Arrays.toString(data));
-                    } catch (RuntimeException error) { reportError(error); }
-                }, 150);
-            } catch (RuntimeException error) { reportError(error); }
+    preferences.edit().putString(key(profile, parameter), value.toString()).apply();
+  }
+
+  private void restoreParameters(int profile) {
+    for (int parameter : PARAMETERS) {
+      String saved = preferences.getString(key(profile, parameter), null);
+      if (saved == null) {
+        // Start unsaved EQ profiles flat without replacing user presets.
+        if (parameter == StockDms.GAINS)
+          StockDms.setParameter(effect, profile, parameter, new int[20]);
+        continue;
+      }
+      String[] parts = saved.split(",");
+      int[] values = new int[parts.length];
+      for (int i = 0; i < values.length; i++) values[i] = Integer.parseInt(parts[i]);
+      StockDms.setParameter(effect, profile, parameter, values);
+    }
+  }
+
+  private void invalidate(boolean failed) {
+    State old = state;
+    state =
+        new State(
+            ++version,
+            desiredEffect == EFFECT_DOLBY,
+            false,
+            false,
+            failed,
+            EFFECT_UNKNOWN,
+            old.profile,
+            old.ieq,
+            old.dialog,
+            old.dialogAmount,
+            old.gains);
+    shengTone.release();
+    publishState();
+  }
+
+  private void reportError(Exception error) {
+    Log.w("ShengDolby", "Unable to verify audio settings", error);
+    invalidate(true);
+  }
+
+  private void readState(boolean failed) {
+    finishSelection(desiredEffect, failed);
+  }
+
+  private void finishSelection(int mode, boolean failed) {
+    State old = state;
+    boolean dolby = mode == EFFECT_DOLBY;
+    int profile = old.profile, ieq = old.ieq, amount = old.dialogAmount;
+    boolean dialog = old.dialog;
+    int[] gains = old.gains;
+    if (dolby) {
+      profile = StockDms.getProfile(effect);
+      if (profile != desiredProfile) throw new IllegalStateException("Dolby profile mismatch");
+      ieq = StockDms.getParameter(effect, profile, StockDms.IEQ)[0];
+      dialog = StockDms.getParameter(effect, profile, StockDms.DIALOG)[0] != 0;
+      amount = StockDms.getParameter(effect, profile, StockDms.DIALOG_AMOUNT)[0];
+      gains = StockDms.getParameter(effect, profile, StockDms.GAINS);
+    }
+    if (!verifyMode(mode)) throw new IllegalStateException("Exclusive engine readback mismatch");
+    synchronized (this) {
+      if (workerGeneration != requestGeneration) return;
+      if (mode != committedEffect || !preferences.contains("selected_effect")) {
+        if (!preferences
+            .edit()
+            .putInt("selected_effect", mode)
+            .putBoolean("enabled", dolby)
+            .commit()) throw new IllegalStateException("Unable to save verified selection");
+        committedEffect = mode;
+      }
+      state =
+          new State(
+              ++version,
+              dolby,
+              dolby,
+              true,
+              failed,
+              mode,
+              profile,
+              ieq,
+              dialog,
+              amount,
+              gains,
+              shengTone.getState(mode));
+      publishState();
+    }
+    // The selection is already verified and committed before optional EQ setup.
+    if (workerGeneration == requestGeneration) shengTone.activate(mode);
+  }
+
+  private void ensureMiSound(int mode) {
+    if (miSound != null) return;
+    AudioEffect.Descriptor[] descriptors = AudioEffect.queryEffects();
+    if (descriptors == null) throw new IllegalStateException("Effect registry unavailable");
+    for (AudioEffect.Descriptor d : descriptors) {
+      if (!MI_SOUND.equals(d.uuid)) continue;
+      miSound = new AudioEffect(TYPE_NULL, MI_SOUND, 0, 0);
+      watch(miSound);
+      return;
+    }
+    if (mode == EFFECT_XIAOMI) throw new IllegalStateException("MiSound not registered");
+  }
+
+  private void watch(AudioEffect engine) {
+    engine.setControlStatusListener((unused, control) -> worker.post(reconcile));
+    engine.setEnableStatusListener(
+        (unused, enabled) -> {
+          boolean wanted =
+              (engine == effect && desiredEffect == EFFECT_DOLBY)
+                  || (engine == miSound && desiredEffect == EFFECT_XIAOMI);
+          if (enabled != wanted) worker.post(reconcile);
         });
+  }
+
+  private void setMiSoundEnabled(boolean enabled) {
+    if (miSound == null && !enabled) return;
+    if (miSound == null) throw new IllegalStateException("MiSound is not registered");
+    boolean actual = miSound.getEnabled();
+    if (actual != enabled) {
+      if (!miSound.hasControl())
+        throw new IllegalStateException("MiSound temporarily lacks control");
+      int result = miSound.setEnabled(enabled);
+      if (result != AudioEffect.SUCCESS)
+        throw new IllegalStateException("MiSound switch: " + result);
     }
-    public void resetProfile() {
-        final int profile = state.profile;
-        worker.post(() -> {
-            try {
-                if (!state.active || workerGeneration != requestGeneration) return;
-                StockDms.resetProfile(effect, profile);
-                StockDms.setParameter(effect, profile, StockDms.GAINS, new int[20]);
-                SharedPreferences.Editor edit = preferences.edit();
-                for (int parameter : PARAMETERS) edit.remove(key(profile, parameter));
-                edit.apply();
-                worker.postDelayed(() -> {
-                    try { readState(false); } catch (RuntimeException error) { reportError(error); }
-                }, 150);
-            } catch (RuntimeException error) { reportError(error); }
-        });
+    if (miSound.getEnabled() != enabled || (enabled && !miSound.hasControl()))
+      throw new IllegalStateException("MiSound enabled/control readback mismatch");
+  }
+
+  private void setDolbyEnabled(boolean enabled) {
+    if (!effect.hasControl()) throw new IllegalStateException("DAP temporarily lacks control");
+    if (StockDms.isEnabled(effect) != enabled) StockDms.setEnabled(effect, enabled);
+    if (effect.getEnabled() != enabled) {
+      int result = effect.setEnabled(enabled);
+      if (result != AudioEffect.SUCCESS) throw new IllegalStateException("DAP switch: " + result);
     }
-    private String key(int profile, int parameter) { return "param." + profile + "." + parameter; }
-    private void remember(int profile, int parameter, int[] data) {
-        StringBuilder value = new StringBuilder();
-        for (int item : data) { if (value.length() != 0) value.append(','); value.append(item); }
-        preferences.edit().putString(key(profile, parameter), value.toString()).apply();
+    if (!effect.hasControl()
+        || StockDms.isEnabled(effect) != enabled
+        || effect.getEnabled() != enabled)
+      throw new IllegalStateException("DAP switch readback mismatch");
+  }
+
+  private void applyMode(int selection) {
+    if (selection == EFFECT_XIAOMI) {
+      setDolbyEnabled(false);
+      setMiSoundEnabled(true);
+    } else {
+      // Disable MiSound before changing DAP so both engines never overlap.
+      setMiSoundEnabled(false);
+      setDolbyEnabled(selection == EFFECT_DOLBY);
     }
-    private void restoreParameters(int profile) {
-        for (int parameter : PARAMETERS) {
-            String saved = preferences.getString(key(profile, parameter), null);
-            if (saved == null) {
-                // Start unsaved EQ profiles flat without replacing user presets.
-                if (parameter == StockDms.GAINS)
-                    StockDms.setParameter(effect, profile, parameter, new int[20]);
-                continue;
-            }
-            String[] parts = saved.split(",");
-            int[] values = new int[parts.length];
-            for (int i = 0; i < values.length; i++) values[i] = Integer.parseInt(parts[i]);
-            StockDms.setParameter(effect, profile, parameter, values);
-        }
+  }
+
+  private boolean verifyMode(int selection) {
+    if (!effect.hasControl()
+        || (selection == EFFECT_XIAOMI && (miSound == null || !miSound.hasControl()))) return false;
+    boolean dapEngine = StockDms.isEnabled(effect);
+    boolean dapInstance = effect.getEnabled();
+    boolean miEngine = miSound != null && miSound.getEnabled();
+    return dapEngine == (selection == EFFECT_DOLBY)
+        && dapInstance == (selection == EFFECT_DOLBY)
+        && miEngine == (selection == EFFECT_XIAOMI);
+  }
+
+  private void switchAndVerify(int mode, boolean failed) {
+    ensureMiSound(mode);
+    applyMode(mode);
+    if (mode == EFFECT_DOLBY && !restored) {
+      if (desiredProfile < 0) desiredProfile = StockDms.getProfile(effect);
+      if (StockDms.getProfile(effect) != desiredProfile)
+        StockDms.setProfile(effect, desiredProfile);
+      restoreParameters(desiredProfile);
+      restored = true;
     }
-    private void invalidate(boolean failed) {
-        State old = state;
-        state = new State(++version, desiredEffect == EFFECT_DOLBY, false, false, failed, EFFECT_UNKNOWN,
-                old.profile, old.ieq, old.dialog, old.dialogAmount, old.gains);
-        publishState();
-    }
-    private void reportError(Exception error) {
-        Log.w("ShengDolby", "Unable to verify audio settings", error);
-        invalidate(true);
-    }
-    private void readState(boolean failed) {
-        finishSelection(desiredEffect, failed);
-    }
-    private void finishSelection(int mode, boolean failed) {
-        State old = state;
-        boolean dolby = mode == EFFECT_DOLBY;
-        int profile = old.profile, ieq = old.ieq, amount = old.dialogAmount;
-        boolean dialog = old.dialog;
-        int[] gains = old.gains;
-        if (dolby) {
-            profile = StockDms.getProfile(effect);
-            if (profile != desiredProfile) throw new IllegalStateException("Dolby profile mismatch");
-            ieq = StockDms.getParameter(effect, profile, StockDms.IEQ)[0];
-            dialog = StockDms.getParameter(effect, profile, StockDms.DIALOG)[0] != 0;
-            amount = StockDms.getParameter(effect, profile, StockDms.DIALOG_AMOUNT)[0];
-            gains = StockDms.getParameter(effect, profile, StockDms.GAINS);
-        }
-        if (!verifyMode(mode)) throw new IllegalStateException("Exclusive engine readback mismatch");
-        synchronized (this) {
-            if (workerGeneration != requestGeneration) return;
-            if (mode != committedEffect || !preferences.contains("selected_effect")) {
-                if (!preferences.edit().putInt("selected_effect", mode).putBoolean("enabled", dolby).commit())
-                    throw new IllegalStateException("Unable to save verified selection");
-                committedEffect = mode;
-            }
-            state = new State(++version, dolby, dolby, true, failed, mode, profile, ieq, dialog, amount, gains);
-            publishState();
-        }
-    }
-    private void ensureMiSound(int mode) {
-        if (miSound != null) return;
-        AudioEffect.Descriptor[] descriptors = AudioEffect.queryEffects();
-        if (descriptors == null) throw new IllegalStateException("Effect registry unavailable");
-        for (AudioEffect.Descriptor d : descriptors) {
-            if (!MI_SOUND.equals(d.uuid)) continue;
-            miSound = new AudioEffect(TYPE_NULL, MI_SOUND, 0, 0);
-            watch(miSound);
-            return;
-        }
-        if (mode == EFFECT_XIAOMI) throw new IllegalStateException("MiSound not registered");
-    }
-    private void watch(AudioEffect engine) {
-        engine.setControlStatusListener((unused, control) -> worker.post(reconcile));
-        engine.setEnableStatusListener((unused, enabled) -> {
-            boolean wanted = (engine == effect && desiredEffect == EFFECT_DOLBY)
-                    || (engine == miSound && desiredEffect == EFFECT_XIAOMI);
-            if (enabled != wanted) worker.post(reconcile);
-        });
-    }
-    private void setMiSoundEnabled(boolean enabled) {
-        if (miSound == null && !enabled) return;
-        if (miSound == null) throw new IllegalStateException("MiSound is not registered");
-        boolean actual = miSound.getEnabled();
-        if (actual != enabled) {
-            if (!miSound.hasControl()) throw new IllegalStateException("MiSound temporarily lacks control");
-            int result = miSound.setEnabled(enabled);
-            if (result != AudioEffect.SUCCESS) throw new IllegalStateException("MiSound switch: " + result);
-        }
-        if (miSound.getEnabled() != enabled || (enabled && !miSound.hasControl()))
-            throw new IllegalStateException("MiSound enabled/control readback mismatch");
-    }
-    private void setDolbyEnabled(boolean enabled) {
-        if (!effect.hasControl()) throw new IllegalStateException("DAP temporarily lacks control");
-        if (StockDms.isEnabled(effect) != enabled) StockDms.setEnabled(effect, enabled);
-        if (effect.getEnabled() != enabled) {
-            int result = effect.setEnabled(enabled);
-            if (result != AudioEffect.SUCCESS) throw new IllegalStateException("DAP switch: " + result);
-        }
-        if (!effect.hasControl() || StockDms.isEnabled(effect) != enabled || effect.getEnabled() != enabled)
-            throw new IllegalStateException("DAP switch readback mismatch");
-    }
-    private void applyMode(int selection) {
-        if (selection == EFFECT_XIAOMI) {
-            setDolbyEnabled(false);
-            setMiSoundEnabled(true);
-        } else {
-            // Disable MiSound before changing DAP so both engines never overlap.
-            setMiSoundEnabled(false);
-            setDolbyEnabled(selection == EFFECT_DOLBY);
-        }
-    }
-    private boolean verifyMode(int selection) {
-        if (!effect.hasControl() || (selection == EFFECT_XIAOMI && (miSound == null || !miSound.hasControl()))) return false;
-        boolean dapEngine = StockDms.isEnabled(effect);
-        boolean dapInstance = effect.getEnabled();
-        boolean miEngine = miSound != null && miSound.getEnabled();
-        return dapEngine == (selection == EFFECT_DOLBY)
-                && dapInstance == (selection == EFFECT_DOLBY)
-                && miEngine == (selection == EFFECT_XIAOMI);
-    }
-    private void switchAndVerify(int mode, boolean failed) {
-        ensureMiSound(mode);
-        applyMode(mode);
-        if (mode == EFFECT_DOLBY && !restored) {
-            if (desiredProfile < 0) desiredProfile = StockDms.getProfile(effect);
-            if (StockDms.getProfile(effect) != desiredProfile) StockDms.setProfile(effect, desiredProfile);
-            restoreParameters(desiredProfile);
-            restored = true;
-        }
-        // Second observation after the HAL switch has had time to settle, on the worker only.
-        SystemClock.sleep(180);
-        finishSelection(mode, failed);
-    }
-    private void applyEffect() {
-        worker.removeCallbacks(reconcile);
-        if (workerGeneration != requestGeneration) return;
+    // Second observation after the HAL switch has had time to settle, on the worker only.
+    SystemClock.sleep(180);
+    finishSelection(mode, failed);
+  }
+
+  private void applyEffect() {
+    worker.removeCallbacks(reconcile);
+    if (workerGeneration != requestGeneration) return;
+    try {
+      IBinder current = ServiceManager.checkService("media.audio_flinger");
+      if (current == null || !current.isBinderAlive())
+        throw new IllegalStateException("Audio server unavailable");
+      if (audioServer == null) {
+        current.linkToDeath(serverDeath, 0);
+        audioServer = current;
+      }
+      if (effect == null) {
+        effect = new AudioEffect(TYPE_NULL, DAP, 10, 0);
+        watch(effect);
+      }
+      switchAndVerify(desiredEffect, false);
+    } catch (android.os.RemoteException | RuntimeException failure) {
+      reportError(failure);
+      if (workerGeneration == requestGeneration
+          && desiredEffect != committedEffect
+          && effect != null) {
+        desiredEffect = committedEffect;
         try {
-            IBinder current = ServiceManager.checkService("media.audio_flinger");
-            if (current == null || !current.isBinderAlive()) throw new IllegalStateException("Audio server unavailable");
-            if (audioServer == null) { current.linkToDeath(serverDeath, 0); audioServer = current; }
-            if (effect == null) {
-                effect = new AudioEffect(TYPE_NULL, DAP, 10, 0);
-                watch(effect);
-            }
-            switchAndVerify(desiredEffect, false);
-        } catch (android.os.RemoteException | RuntimeException failure) {
-            reportError(failure);
-            if (workerGeneration == requestGeneration && desiredEffect != committedEffect && effect != null) {
-                desiredEffect = committedEffect;
-                try { switchAndVerify(committedEffect, true); }
-                catch (RuntimeException rollback) { reportError(rollback); }
-            }
-        } finally {
-            worker.removeCallbacks(reconcile);
-            worker.postDelayed(reconcile, state.ready && !state.failed ? 30000 : 2000);
+          switchAndVerify(committedEffect, true);
+        } catch (RuntimeException rollback) {
+          reportError(rollback);
         }
+      }
+    } finally {
+      worker.removeCallbacks(reconcile);
+      worker.postDelayed(reconcile, state.ready && !state.failed ? 30000 : 2000);
     }
+  }
 }

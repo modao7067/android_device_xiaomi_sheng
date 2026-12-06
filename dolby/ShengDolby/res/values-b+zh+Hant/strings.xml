@@ -71,4 +71,24 @@
     <string name="mi_status_error">%1$s 傳回 %2$d。</string>
     <string name="mi_harman_pending">哈曼卡頓的揚聲器調音正在適配。</string>
     <string name="mi_global_enabled">小米音效的全域播放開關已開啟。</string>
+    <string name="system_eq">系統等化器</string>
+    <string name="system_eq_hint">系統等化器可在目前音效的基礎上調整音色。你可以選擇聲音風格，也可以調整頻段來自訂音色。</string>
+    <string name="system_eq_style">聲音風格</string>
+    <string name="system_eq_current_style">聲音風格 · %1$s</string>
+    <string name="system_eq_reset">重設系統等化器</string>
+    <string name="system_eq_frequency">%1$d Hz</string>
+    <string name="system_eq_gain">%1$+.2f dB</string>
+    <string name="system_eq_band">%1$s · %2$s</string>
+    <string name="mi_sound_mode_title">小米原廠聲音模式</string>
+    <string name="eq_preset_normal">正常</string>
+    <string name="eq_preset_classical">古典</string>
+    <string name="eq_preset_dance">舞曲</string>
+    <string name="eq_preset_flat">平直</string>
+    <string name="eq_preset_folk">民謠</string>
+    <string name="eq_preset_heavy_metal">重金屬</string>
+    <string name="eq_preset_hip_hop">嘻哈</string>
+    <string name="eq_preset_jazz">爵士</string>
+    <string name="eq_preset_pop">流行</string>
+    <string name="eq_preset_rock">搖滾</string>
+    <string name="mi_sound_mode_hint">選擇小米音效原廠音樂或電影模式。此選擇與系統等化器互相獨立。</string>
 </resources>

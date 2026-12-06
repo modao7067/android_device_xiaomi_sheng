@@ -71,4 +71,24 @@
     <string name="mi_status_error">%1$s returned %2$d.</string>
     <string name="mi_harman_pending">Harman Kardon speaker tuning is awaiting device verification.</string>
     <string name="mi_global_enabled">Xiaomi Sound is enabled for global playback.</string>
+    <string name="system_eq">System equalizer</string>
+    <string name="system_eq_hint">The system equalizer adjusts the sound of the selected effect. Choose a style or adjust a band to create a custom sound.</string>
+    <string name="system_eq_style">Sound style</string>
+    <string name="system_eq_current_style">Sound style · %1$s</string>
+    <string name="system_eq_reset">Reset system equalizer</string>
+    <string name="system_eq_frequency">%1$d Hz</string>
+    <string name="system_eq_gain">%1$+.2f dB</string>
+    <string name="system_eq_band">%1$s · %2$s</string>
+    <string name="mi_sound_mode_title">Xiaomi Sound mode</string>
+    <string name="eq_preset_normal">Normal</string>
+    <string name="eq_preset_classical">Classical</string>
+    <string name="eq_preset_dance">Dance</string>
+    <string name="eq_preset_flat">Flat</string>
+    <string name="eq_preset_folk">Folk</string>
+    <string name="eq_preset_heavy_metal">Heavy Metal</string>
+    <string name="eq_preset_hip_hop">Hip Hop</string>
+    <string name="eq_preset_jazz">Jazz</string>
+    <string name="eq_preset_pop">Pop</string>
+    <string name="eq_preset_rock">Rock</string>
+    <string name="mi_sound_mode_hint">Choose Xiaomi Sound’s original Music or Movie mode. This choice is independent of the system equalizer.</string>
 </resources>

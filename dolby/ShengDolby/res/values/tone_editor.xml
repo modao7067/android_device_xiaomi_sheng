@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tone_editor_back">Back</string>
+    <string name="tone_editor_eq">Equalizer</string>
+    <string name="tone_editor_title">Custom equalizer</string>
+    <string name="tone_editor_flat">Reset to flat</string>
+    <string name="tone_editor_choose_style">Choose sound style</string>
+    <string name="tone_editor_edit_custom">Edit custom equalizer</string>
+    <string name="tone_editor_selected">Selected</string>
+</resources>

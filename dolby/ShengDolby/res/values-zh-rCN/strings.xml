@@ -71,4 +71,24 @@
     <string name="mi_status_error">%1$s 返回 %2$d。</string>
     <string name="mi_harman_pending">哈曼卡顿的扬声器调音正在适配。</string>
     <string name="mi_global_enabled">小米音效的全局播放开关已开启。</string>
+    <string name="system_eq">系统均衡器</string>
+    <string name="system_eq_hint">系统均衡器可在当前音效的基础上调节音色。可选择声音风格，也可调整频段来自定义音色。</string>
+    <string name="system_eq_style">声音风格</string>
+    <string name="system_eq_current_style">声音风格 · %1$s</string>
+    <string name="system_eq_reset">重置系统均衡器</string>
+    <string name="system_eq_frequency">%1$d Hz</string>
+    <string name="system_eq_gain">%1$+.2f dB</string>
+    <string name="system_eq_band">%1$s · %2$s</string>
+    <string name="mi_sound_mode_title">小米原厂声音模式</string>
+    <string name="eq_preset_normal">常规</string>
+    <string name="eq_preset_classical">古典</string>
+    <string name="eq_preset_dance">舞曲</string>
+    <string name="eq_preset_flat">平音</string>
+    <string name="eq_preset_folk">民谣</string>
+    <string name="eq_preset_heavy_metal">重金属</string>
+    <string name="eq_preset_hip_hop">嘻哈</string>
+    <string name="eq_preset_jazz">爵士</string>
+    <string name="eq_preset_pop">流行</string>
+    <string name="eq_preset_rock">摇滚</string>
+    <string name="mi_sound_mode_hint">选择小米音效原厂音乐或电影模式。此选择独立于系统均衡器。</string>
 </resources>

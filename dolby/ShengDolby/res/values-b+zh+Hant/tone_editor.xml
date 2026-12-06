@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tone_editor_back">返回</string>
+    <string name="tone_editor_eq">等化器</string>
+    <string name="tone_editor_title">自訂等化器</string>
+    <string name="tone_editor_flat">恢復平直</string>
+    <string name="tone_editor_choose_style">選擇聲音風格</string>
+    <string name="tone_editor_edit_custom">編輯自訂等化器</string>
+    <string name="tone_editor_selected">已選取</string>
+</resources>
