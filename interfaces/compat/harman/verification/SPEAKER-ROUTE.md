@@ -40,14 +40,16 @@ card=0                        # 以本次 cards 为准
 mix=$(command -v tinymix) || mix=/data/local/tmp/sheng-six-speaker-1424/tinymix
 if [ -x "$mix" ]; then
   for u in TLH TLL TRL BLH BLL BRL; do
-    for k in 'AMP Enable Switch' 'PCM Source' 'ASPRX1 Slot Position' 'ASPRX2 Slot Position' 'DSP RX1 Source' 'DSP RX2 Source' 'Channel Swap' 'DSP1 Firmware' 'Fast Use Case Delta File'; do
+    for k in 'AMP Enable Switch' 'PCM Source' 'ASPRX1 Slot Position' 'ASPRX2 Slot Position' 'DSP RX1 Source' 'DSP RX2 Source' 'Channel Swap' 'DSP1 Firmware' 'Delta Select'; do
       printf '%s: ' "$u $k"; "$mix" -D "$card" -v "$u $k" || echo READ_FAILED
     done
   done
 fi
 ```
 
-`DSP RX1/2 Source`、`Channel Swap` 和运行固件尚无与上述三组绑定的完整读值。即使补齐，它们也只描述接收端。本地 AGM tinyalsa 的 `amp_pcm_aif_connect_get()` 是 TODO，`PCM… connect` 的枚举/default 不能证明 FE→BE。优先从同一窗口的日志/已有 AGM 诊断确认 session 和 speaker AIF，严禁以 AF session、I/O handle 或旧数字猜测。已有只读 `read-direct`（哈希 `f4c848687939c5f12ffc398a014dc0f4f9f8717d003095b68d883d0740183ce2`）对应 `sheng-sound-picker-20261206-090839/output-mix/read-direct.c`，曾位于 `/data/local/tmp/sheng-ui.OESscb/read-direct`。仅在该工具已存在、权限允许、且已确认当前 `S` 和 `I` 时执行；无 MIID fallback 参数。首条同时输出 tags，若 tag 不唯一或 MID 不符即弃读。对每条必须核对 `TAGS status=0`、`DSP_QUERY status=0 error=0`、MIID、长度和值；**退出码 0 本身不代表 GET 成功**。
+`Delta Select` 是当前产品上可读取的整数控件，并非原厂文件名。不能用它确定已加载的资源。查找会话时应从启动播放器**之前**开始保留 `logcat -b all` 的 `agm_session_aif_connect` 配对记录；不要只按 `-s AGM:I` 过滤，实际的 tag 还含有 API 等后缀。点击播放按钮可额外开启触摸提示音，且各次播放分配的 session ID 不一定相同。等待提示音会话断开，确认音乐 UID 仍 Active，只对唯一剩余的 speaker AIF 连接查询；否则该窗口不能用于归属。
+
+`DSP RX1/2 Source`、`Channel Swap` 和运行固件只描述接收端，不能表明哪个音效模型正工作。本地 AGM tinyalsa 的 `amp_pcm_aif_connect_get()` 是 TODO，`PCM… connect` 的枚举/default 不能证明 FE→BE。优先从同一窗口的日志/已有 AGM 诊断确认 session 和 speaker AIF，严禁以 AF session、I/O handle 或旧数字猜测。已有只读 `read-direct`（哈希 `f4c848687939c5f12ffc398a014dc0f4f9f8717d003095b68d883d0740183ce2`）对应 `sheng-sound-picker-20261206-090839/output-mix/read-direct.c`，曾位于 `/data/local/tmp/sheng-ui.OESscb/read-direct`。仅在该工具已存在、权限允许、且已确认当前 `S` 和 `I` 时执行；无 MIID fallback 参数。首条同时输出 tags，若 tag 不唯一或 MID 不符即弃读。对每条必须核对 `TAGS status=0`、`DSP_QUERY status=0 error=0`、MIID、长度和值；**退出码 0 本身不代表 GET 成功**。
 
 ```sh
 p=/data/local/tmp/sheng-ui.OESscb/read-direct
