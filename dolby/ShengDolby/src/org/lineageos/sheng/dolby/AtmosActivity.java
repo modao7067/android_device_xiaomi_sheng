@@ -42,16 +42,14 @@ public final class AtmosActivity extends Activity {
     private android.app.Dialog selectionPage;
     private android.app.Dialog effectPicker;
     private int pickerHint, pickerHistenHint, pickerViperHint, pickerBoseHint, pickerSelection;
-    // A picker shortcut to the earphone option in OReality, not a second independent DSP.
-    private static final int SPATIAL_SHORTCUT = -10;
+    // Picker-only choice backed by the OReality headphone effect.
+    static final int SPATIAL_CHOICE = -10;
     private int pickerSpatialHint;
     private boolean pickerSpatialOn;
     private String pickerSpatialKey;
     private HistenStatus pickerHistenStatus;
     private int checkedEffect = MiSoundAudition.UNKNOWN;
-    private TextView listenStatus, spatialStatus;
-    private LinearLayout spatialCard;
-    private MonetSwitch spatialSwitch;
+    private TextView listenStatus;
     private MiSoundAudition audition;
     private TextView modeDescription, toneValue, eqHint, amountValue;
     private RadioGroup profiles;
@@ -69,7 +67,7 @@ public final class AtmosActivity extends Activity {
         @Override public void run() {
             if (checkedEffect == MiSoundAudition.XIAOMI) controller.refreshSpeakerScene();
             audition.refreshBoseAvailability();
-            updateSpatial();
+            if (checkedEffect == MiSoundAudition.OREALITY) updateEffectLabel();
             if (!dragging && (seen != controller.getState().version
                     || (checkedEffect == MiSoundAudition.BOSE && shownBoseProgram != currentBoseProgram()))) update();
             if (effectPicker != null && effectPicker.isShowing()
@@ -268,13 +266,6 @@ public final class AtmosActivity extends Activity {
         listenStatus.setPadding(0, dp(12), 0, 0);
         listenStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         power.addView(listenStatus);
-        spatialCard = card(content);
-        spatialSwitch = new MonetSwitch(this, false, accent, onAccent, tonal, outline, ColorStateList.valueOf(primary));
-        spatialSwitch.setText(R.string.spatial_title);
-        spatialSwitch.setOnClickListener(v -> controller.setSpatialWanted((String) spatialSwitch.getTag(), spatialSwitch.isChecked()));
-        spatialStatus = text(R.string.disabled, 14, false);
-        spatialCard.addView(spatialSwitch);
-        spatialCard.addView(spatialStatus);
         sceneCard = card(content);
         LinearLayout sceneRow = new LinearLayout(this);
         sceneRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -383,25 +374,7 @@ public final class AtmosActivity extends Activity {
         return state.tone;
     }
 
-    private void updateSpatial() {
-        boolean shown = checkedEffect == MiSoundAudition.OREALITY && controller.getState().ready;
-        spatialCard.setVisibility(shown ? View.VISIBLE : View.GONE);
-        if (!shown) return;
-        String key = controller.spatialKey();
-        effectValue.setText(controller.spatialWanted(key) && controller.spatialHint() == 0
-                ? R.string.spatial_picker_name : R.string.effect_oreality);
-        spatialSwitch.setTag(key);
-        boolean wanted = controller.spatialWanted(key);
-        int hint = controller.spatialHint();
-        spatialSwitch.setChecked(wanted);
-        spatialSwitch.setEnabled(hint == 0 || wanted); // A saved request can always be cancelled.
-        String message = hint != 0 ? getString(hint, getString(R.string.spatial_title)) : controller.spatialStatus();
-        if (message.isEmpty()) message = getString(wanted ? R.string.spatial_attach : R.string.disabled);
-        if (!message.contentEquals(spatialStatus.getText())) spatialStatus.setText(message);
-    }
-
     private void update() {
-        updateSpatial();
         AtmosApplication.State state = controller.getState(); seen = state.version; updating = true;
         int scene = sceneIndex(state.miScene);
         boolean showScene = scene >= 0 && checkedEffect == MiSoundAudition.XIAOMI && state.selectedEffect == checkedEffect && state.ready;
@@ -442,13 +415,33 @@ public final class AtmosActivity extends Activity {
     }
     private void drawSelection(int selected) {
         checkedEffect = selected;
-        effectValue.setText(selected >= 0 && selected < EFFECT_TITLES.length
-                ? EFFECT_TITLES[selected] : R.string.waiting);
+        updateEffectLabel();
+    }
+
+    static int spatialPickerHint(String endpoint, int spatialHint, int baseHint) {
+        if (endpoint == null) return R.string.spatial_route;
+        return spatialHint != 0 ? spatialHint : baseHint;
+    }
+
+    static int selectedPickerChoice(int effect, boolean spatialWanted, int hint) {
+        return effect == MiSoundAudition.OREALITY && spatialWanted && hint == 0 ? SPATIAL_CHOICE : effect;
+    }
+
+    private void updateEffectLabel() {
+        int choice = checkedEffect;
+        if (choice == MiSoundAudition.OREALITY) {
+            String endpoint = controller.spatialKey();
+            int hint = spatialPickerHint(endpoint, controller.spatialHint(), controller.oRealityRouteHint());
+            choice = selectedPickerChoice(choice, controller.spatialWanted(endpoint), hint);
+        }
+        int title = choice == SPATIAL_CHOICE ? R.string.spatial_picker_name
+                : choice >= 0 && choice < EFFECT_TITLES.length ? EFFECT_TITLES[choice] : R.string.waiting;
+        if (!getString(title).contentEquals(effectValue.getText())) effectValue.setText(title);
     }
 
     private void showEffects() {
         int[] order = {MiSoundAudition.DOLBY, MiSoundAudition.XIAOMI, MiSoundAudition.HARMAN,
-                MiSoundAudition.VIPER, SPATIAL_SHORTCUT, MiSoundAudition.HISTEN, MiSoundAudition.OREALITY, MiSoundAudition.BOSE, MiSoundAudition.OFF};
+                MiSoundAudition.VIPER, SPATIAL_CHOICE, MiSoundAudition.HISTEN, MiSoundAudition.OREALITY, MiSoundAudition.BOSE, MiSoundAudition.OFF};
         String[] names = new String[order.length];
         pickerHint = controller.oRealityRouteHint();
         pickerHistenHint = controller.histenRouteHint();
@@ -460,17 +453,17 @@ public final class AtmosActivity extends Activity {
         pickerSpatialHint = controller.spatialHint();
         pickerSpatialOn = controller.spatialWanted(pickerSpatialKey);
         final String displayedEndpoint = pickerSpatialKey;
-        boolean spatialSelected = checkedEffect == MiSoundAudition.OREALITY && pickerSpatialOn && pickerSpatialHint == 0;
+        int spatialHint = spatialPickerHint(displayedEndpoint, pickerSpatialHint, pickerHint);
+        int selected = selectedPickerChoice(checkedEffect, pickerSpatialOn, spatialHint);
         int checked = -1;
         boolean[] unavailable = new boolean[order.length];
         for (int i = 0; i < order.length; i++) {
-            if (order[i] == SPATIAL_SHORTCUT) {
+            if (order[i] == SPATIAL_CHOICE) {
                 names[i] = getString(R.string.spatial_picker_name);
-                int reason = pickerSpatialHint != 0 ? pickerSpatialHint : pickerHint;
-                if (reason != 0 || displayedEndpoint == null) {
+                if (spatialHint != 0) {
                     unavailable[i] = true;
-                    names[i] = getString(reason != 0 ? reason : R.string.spatial_route, names[i]);
-                } else if (spatialSelected) checked = i;
+                    names[i] = getString(spatialHint, names[i]);
+                } else if (selected == SPATIAL_CHOICE) checked = i;
                 continue;
             }
             names[i] = getString(EFFECT_TITLES[order[i]]);
@@ -483,7 +476,7 @@ public final class AtmosActivity extends Activity {
             else if (order[i] == MiSoundAudition.BOSE) hint = pickerBoseHint;
             if (hint != 0) { unavailable[i] = true; names[i] = getString(hint, names[i]); }
             if (order[i] == MiSoundAudition.BOSE && hint != 0) continue;
-            if (order[i] == checkedEffect && !spatialSelected) {
+            if (order[i] == selected) {
                 if (order[i] == MiSoundAudition.HISTEN && pickerHistenStatus != HistenStatus.ACTIVE) {
                     if (hint == 0) names[i] = getString(R.string.histen_picker_status, names[i],
                             getString(MiSoundAudition.histenMessage(pickerHistenStatus)));
@@ -493,8 +486,8 @@ public final class AtmosActivity extends Activity {
         openChoices(R.string.select_effect, names, checked, unavailable, i -> {
             // Off can also cancel a routed effect while its saved route is temporarily unavailable.
             if (audition == null) return;
-            if (order[i] == SPATIAL_SHORTCUT || (order[i] == MiSoundAudition.OREALITY && displayedEndpoint != null)) {
-                controller.chooseORealityForEndpoint(displayedEndpoint, order[i] == SPATIAL_SHORTCUT);
+            if (order[i] == SPATIAL_CHOICE || (order[i] == MiSoundAudition.OREALITY && displayedEndpoint != null)) {
+                controller.chooseORealityForEndpoint(displayedEndpoint, order[i] == SPATIAL_CHOICE);
                 return;
             }
             if (order[i] != checkedEffect || order[i] == MiSoundAudition.OFF)
