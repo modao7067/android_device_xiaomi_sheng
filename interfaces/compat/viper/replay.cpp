@@ -80,6 +80,15 @@ int main(int argc, char **argv) {
     static_assert(sizeof(param) == sizeof(effect_param_t)+8);
     fprintf(stderr, "SET_PARAM id=%d value=%d bytes=%zu\n", param.id, param.value, sizeof(param));
     command(h, EFFECT_CMD_SET_PARAM, &param, sizeof(param));
+#ifdef SHENG_VIPER_READBACK
+    auto result = param;
+    result.value = -1;
+    bytes = sizeof(result);
+    require((*h)->command(h, EFFECT_CMD_GET_PARAM, sizeof(param)-sizeof(param.value), &param,
+                          &bytes, &result) == 0 && bytes == sizeof(result) && result.status == 0 &&
+            result.psize == 4 && result.vsize == 4 && result.id == param.id && result.value == param.value,
+            "read back speaker correction");
+#endif
     size_t blocks = 0;
     int64_t ns = 0;
     for (;;) {
