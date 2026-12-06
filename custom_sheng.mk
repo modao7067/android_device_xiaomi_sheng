@@ -34,3 +34,6 @@ PRODUCT_PACKAGES += ShengPixelAperture
 # Apply identity and policy to this product rather than inheriting base defaults.
 include device/xiaomi/sheng/product-common.mk
 PRODUCT_NAME := custom_sheng
+
+# Keep HAL manifest enforcement for the sheng kernel with a non-GKI release string.
+PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false

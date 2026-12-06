@@ -34,6 +34,23 @@ def sha(path):
         return digest(stream)
 
 
+def read_kernel_metadata(archive, product):
+    # Kati records the effective product policy in the matching output directory.
+    # Older builds without a policy record retain the existing mandatory check.
+    log = product / 'obj/PACKAGING/check_vintf_all_intermediates/check_vintf_compatible.log'
+    disabled = log.is_file() and 'PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS=false' in log.read_text().splitlines()
+    keys = ('kernel_version.txt', 'kernel_configs.txt')
+    if disabled:
+        if any('META/' + key in archive.namelist() for key in keys):
+            raise ValueError('Unexpected OTA kernel metadata for a build with the check disabled')
+        return {}
+    metadata = {key: archive.read('META/' + key) for key in keys}
+    release = (product / 'obj/KERNEL_OBJ/include/config/kernel.release').read_text().strip()
+    if not metadata['kernel_configs.txt'].strip() or metadata['kernel_version.txt'].decode().strip() != release:
+        raise ValueError('VINTF kernel metadata differs from the built kernel')
+    return metadata
+
+
 def check_build(build):
     status = json.loads((build / 'status.json').read_text())
     if not (status['exit_code'] == 0 and status['normal_module_build_passed']
@@ -153,7 +170,10 @@ def main():
             if any(Path(name).is_absolute() or '..' in Path(name).parts for name in names):
                 raise ValueError('Unsafe target-files ZIP member path')
             metadata = {name: archive.read('META/' + name) for name in
-                        ('misc_info.txt', 'ab_partitions.txt', 'kernel_version.txt', 'kernel_configs.txt')}
+                        ('misc_info.txt', 'ab_partitions.txt')}
+            kernel_metadata = read_kernel_metadata(archive, product)
+            metadata.update(kernel_metadata)
+            receipt['ota_vintf_kernel_requirements_enforced'] = bool(kernel_metadata)
             for name, data in metadata.items():
                 (work / name).write_bytes(data)
             info = dict(line.split('=', 1) for line in metadata['misc_info.txt'].decode().splitlines()
@@ -165,9 +185,6 @@ def main():
             if info['avb_vbmeta_key_path'] != 'external/avb/test/data/testkey_rsa4096.pem' or \
                     info['avb_vbmeta_system_key_path'] != 'external/avb/test/data/testkey_rsa2048.pem':
                 raise ValueError('Review changed AVB key identities before validation')
-            if not metadata['kernel_configs.txt'].strip() or metadata['kernel_version.txt'].decode().strip() != \
-                    (product / 'obj/KERNEL_OBJ/include/config/kernel.release').read_text().strip():
-                raise ValueError('VINTF kernel metadata differs from the built kernel')
             # Releasetools expands the ZIP, and APEX/filesystem processing needs
             # additional scratch space. Reserve before running the validator.
             expanded = sum(member.file_size for member in archive.infolist())
