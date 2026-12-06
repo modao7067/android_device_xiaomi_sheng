@@ -38,11 +38,22 @@ final class MiSoundAudition {
         }
     }
 
+    static int histenMessage(HistenStatus status) {
+        switch (status) {
+            case WAITING: return R.string.histen_waiting_playback;
+            case ACTIVE: return R.string.enabled;
+            case DENIED: return R.string.histen_read_denied;
+            case UNREADABLE: return R.string.histen_unreadable;
+            default: return R.string.histen_unavailable;
+        }
+    }
+
     private void render(AtmosApplication.State state) {
         if (!started) return;
         int selected = state.ready ? state.selectedEffect : UNKNOWN;
         int message = showHarmanNotice ? R.string.mi_harman_pending : state.failed ? R.string.apply_failed
-                : selected == XIAOMI ? R.string.mi_global_enabled : (selected == DOLBY || selected == OREALITY || selected == HISTEN) ? R.string.enabled
+                : selected == XIAOMI ? R.string.mi_global_enabled : selected == HISTEN ? histenMessage(state.histen)
+                : (selected == DOLBY || selected == OREALITY) ? R.string.enabled
                 : selected == OFF ? R.string.disabled : R.string.waiting;
         listener.onState(selected, activity.getString(message));
     }

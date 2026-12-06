@@ -44,6 +44,7 @@ public final class AtmosActivity extends Activity {
     private android.app.Dialog selectionPage;
     private android.app.Dialog effectPicker;
     private int pickerHint, pickerHistenHint, pickerSelection;
+    private HistenStatus pickerHistenStatus;
     private int checkedEffect = MiSoundAudition.UNKNOWN;
     private TextView listenStatus;
     private MiSoundAudition audition;
@@ -65,7 +66,7 @@ public final class AtmosActivity extends Activity {
             if (!dragging && seen != controller.getState().version) update();
             if (effectPicker != null && effectPicker.isShowing()
                     && (pickerHint != controller.oRealityRouteHint() || pickerHistenHint != controller.histenRouteHint()
-                        || pickerSelection != checkedEffect)) {
+                        || pickerHistenStatus != controller.getState().histen || pickerSelection != checkedEffect)) {
                 effectPicker.dismiss();
                 showEffects();
             }
@@ -361,6 +362,7 @@ public final class AtmosActivity extends Activity {
         String[] names = new String[order.length];
         pickerHint = controller.oRealityRouteHint();
         pickerHistenHint = controller.histenRouteHint();
+        pickerHistenStatus = controller.getState().histen;
         pickerSelection = checkedEffect;
         int checked = -1;
         boolean[] unavailable = new boolean[order.length];
@@ -377,7 +379,12 @@ public final class AtmosActivity extends Activity {
             else if (order[i] == MiSoundAudition.OREALITY) hint = pickerHint;
             else if (order[i] == MiSoundAudition.HISTEN) hint = pickerHistenHint;
             if (hint != 0) { unavailable[i] = true; names[i] = getString(hint, names[i]); }
-            if (order[i] == checkedEffect) checked = i;
+            if (order[i] == checkedEffect) {
+                if (order[i] == MiSoundAudition.HISTEN && pickerHistenStatus != HistenStatus.ACTIVE) {
+                    if (hint == 0) names[i] = getString(R.string.histen_picker_status, names[i],
+                            getString(MiSoundAudition.histenMessage(pickerHistenStatus)));
+                } else { checked = i; }
+            }
         }
         openChoices(R.string.select_effect, names, checked, unavailable, i -> {
             // Off can also cancel a routed effect while its saved route is temporarily unavailable.
@@ -453,7 +460,8 @@ public final class AtmosActivity extends Activity {
             else {
                 systemTone.bind(currentTone());
             }
-            listenStatus.setVisibility(selected == MiSoundAudition.UNKNOWN || controller.getState().failed ? View.VISIBLE : View.GONE);
+            listenStatus.setVisibility(selected == MiSoundAudition.UNKNOWN || selected == MiSoundAudition.HISTEN
+                    || controller.getState().failed ? View.VISIBLE : View.GONE);
             if (!message.contentEquals(listenStatus.getText())) listenStatus.setText(message);
         });
         audition.start();

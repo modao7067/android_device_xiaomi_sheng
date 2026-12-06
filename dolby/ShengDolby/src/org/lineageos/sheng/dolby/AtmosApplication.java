@@ -31,7 +31,6 @@ public final class AtmosApplication extends ContextWrapper {
       EFFECT_DOLBY = 3,
       EFFECT_OREALITY = 4,
       EFFECT_HISTEN = 5;
-  static final UUID HISTEN_SPEAKER = UUID.fromString("20cc2639-f52a-44e0-916b-7beead839d54");
   private static final UUID MI_SOUND = UUID.fromString("5b8e36a5-144a-4c38-b1d7-0002a5d5c51b");
   static final int SCENE_MUSIC = 1, SCENE_MOVIE = 2, SCENE_AUTO = 4;
   private static final int MI_SCENE_PARAMETER = 15;
@@ -46,6 +45,7 @@ public final class AtmosApplication extends ContextWrapper {
     public final int profile, ieq, dialogAmount;
     public final int[] gains;
     public final ShengTone.State tone;
+    final HistenStatus histen;
 
     State(
         long v,
@@ -59,7 +59,7 @@ public final class AtmosApplication extends ContextWrapper {
         boolean voice,
         int amount,
         int[] bands) {
-      this(v, wanted, on, valid, error, selected, mode, toneMode, voice, amount, bands, null, -1);
+      this(v, wanted, on, valid, error, selected, mode, toneMode, voice, amount, bands, null, -1, HistenStatus.NONE);
     }
 
     State(
@@ -74,7 +74,8 @@ public final class AtmosApplication extends ContextWrapper {
         boolean voice,
         int amount,
         int[] bands,
-        ShengTone.State toneState, int scene) {
+        ShengTone.State toneState, int scene, HistenStatus histen) {
+      this.histen = histen;
       miScene = scene;
       version = v;
       requested = wanted;
@@ -159,6 +160,15 @@ public final class AtmosApplication extends ContextWrapper {
     getSystemService(AudioManager.class).registerAudioPlaybackCallback(
         new AudioManager.AudioPlaybackCallback() {
           @Override public void onPlaybackConfigChanged(java.util.List<AudioPlaybackConfiguration> configs) {
+            if (desiredEffect == EFFECT_HISTEN && state.selectedEffect == EFFECT_HISTEN) {
+              boolean media = hasActiveMedia(configs);
+              if (media != histenMediaPlaying) {
+                histenMediaPlaying = media;
+                histenAttempt = 0;
+                worker.removeCallbacks(checkHisten);
+                worker.post(checkHisten);
+              }
+            }
             boolean active = !configs.isEmpty();
             if (active == playbackActive) return;
             playbackActive = active;
@@ -218,7 +228,7 @@ public final class AtmosApplication extends ContextWrapper {
         ? R.string.effect_picker_speaker : R.string.effect_picker_unavailable;
     histenRouteHint = !histenRegistered ? R.string.effect_picker_unavailable
         : output == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ? 0 : R.string.histen_speaker_only;
-    if (mode == EFFECT_HISTEN && histenRouteHint == 0) return HISTEN_SPEAKER;
+    if (mode == EFFECT_HISTEN && histenRouteHint == 0) return RoutedEffect.HISTEN_SPEAKER;
     return mode == EFFECT_OREALITY && oppoAvailable ? oppo : null;
   }
 
@@ -227,7 +237,7 @@ public final class AtmosApplication extends ContextWrapper {
     var descriptors = AudioEffect.queryEffects();
     if (descriptors != null) for (var descriptor : descriptors) {
       headphonesRegistered |= OReality.HEADPHONES.equals(descriptor.uuid);
-      histenRegistered |= HISTEN_SPEAKER.equals(descriptor.uuid);
+      histenRegistered |= RoutedEffect.HISTEN_SPEAKER.equals(descriptor.uuid);
       speakerRegistered |= OReality.SPEAKER.equals(descriptor.uuid);
     }
   }
@@ -298,7 +308,7 @@ public final class AtmosApplication extends ContextWrapper {
             old.dialog,
             old.dialogAmount,
             old.gains,
-            value, old.miScene);
+            value, old.miScene, old.histen);
     publishState();
   }
 
@@ -468,6 +478,8 @@ public final class AtmosApplication extends ContextWrapper {
   }
 
   private void invalidate(boolean failed) {
+    worker.removeCallbacks(checkHisten);
+    histenAttempt = 0;
     State old = state;
     state =
         new State(
@@ -510,6 +522,7 @@ public final class AtmosApplication extends ContextWrapper {
       gains = StockDms.getParameter(effect, profile, StockDms.GAINS);
     }
     if (!verifyMode(mode)) throw new IllegalStateException("Exclusive engine readback mismatch");
+    HistenStatus histen = mode == EFFECT_HISTEN ? readHistenStatus() : HistenStatus.NONE;
     synchronized (this) {
       if (workerGeneration != requestGeneration) return;
       // Keep the user's routed effect selection across a transient empty or unsupported route.
@@ -535,8 +548,14 @@ public final class AtmosApplication extends ContextWrapper {
               dialog,
               amount,
               gains,
-              shengTone.getState(mode), mode == EFFECT_XIAOMI ? readSpeakerScene() : -1);
+              shengTone.getState(mode), mode == EFFECT_XIAOMI ? readSpeakerScene() : -1, histen);
       publishState();
+    }
+    if (mode == EFFECT_HISTEN) {
+      if (old.selectedEffect != mode) histenAttempt = 0;
+      scheduleHistenCheck(histen);
+    } else {
+      worker.removeCallbacks(checkHisten);
     }
     // The selection is already verified and committed before optional EQ setup.
     if (workerGeneration == requestGeneration) shengTone.activate(mode);
@@ -566,8 +585,64 @@ public final class AtmosApplication extends ContextWrapper {
     State old = state;
     if (old.miScene == value) return;
     state = new State(++version, old.requested, old.active, old.ready, old.failed,
-        old.selectedEffect, old.profile, old.ieq, old.dialog, old.dialogAmount, old.gains, old.tone, value);
+        old.selectedEffect, old.profile, old.ieq, old.dialog, old.dialogAmount, old.gains, old.tone, value, old.histen);
     publishState();
+  }
+
+  private boolean histenMediaPlaying;
+  private int histenAttempt;
+
+  private static boolean hasActiveMedia(java.util.List<AudioPlaybackConfiguration> configs) {
+    for (var config : configs) {
+      if (config.isActive() && config.getAudioAttributes().getUsage() == AudioAttributes.USAGE_MEDIA)
+        return true;
+    }
+    return false;
+  }
+
+  private HistenStatus readHistenStatus() {
+    return routedEffect.readHistenStatus(() -> {
+      histenMediaPlaying = hasActiveMedia(getSystemService(AudioManager.class).getActivePlaybackConfigurations());
+      return histenMediaPlaying;
+    });
+  }
+
+  private void scheduleHistenCheck(HistenStatus status) {
+    worker.removeCallbacks(checkHisten);
+    if (status == HistenStatus.ACTIVE) histenAttempt = 0;
+    long delay = status.nextCheckMillis(histenAttempt);
+    if (delay > 0) {
+      if (status == HistenStatus.UNAVAILABLE) histenAttempt++;
+      worker.postDelayed(checkHisten, delay);
+    }
+  }
+
+  private final Runnable checkHisten = this::checkHistenOnWorker;
+
+  private void checkHistenOnWorker() {
+    State old = state;
+    if (workerGeneration != requestGeneration || desiredEffect != EFFECT_HISTEN
+        || !old.ready || old.selectedEffect != EFFECT_HISTEN) return;
+    try {
+      if (!routedEffect.verified(EFFECT_HISTEN)) {
+        applyEffect();
+        return;
+      }
+      HistenStatus status = readHistenStatus();
+      synchronized (this) {
+        if (workerGeneration != requestGeneration) return;
+        if (status != old.histen) {
+          state = new State(++version, old.requested, old.active, old.ready, old.failed,
+              old.selectedEffect, old.profile, old.ieq, old.dialog, old.dialogAmount, old.gains,
+              old.tone, old.miScene, status);
+          publishState();
+        }
+      }
+      scheduleHistenCheck(status);
+    } catch (RuntimeException error) {
+      reportError(error);
+      worker.post(reconcile);
+    }
   }
 
   // Opening a new speaker playback path resets the DSP selector while MiSound

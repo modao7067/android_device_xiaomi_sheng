@@ -3,12 +3,14 @@ package org.lineageos.sheng.dolby;
 
 import android.media.audiofx.AudioEffect;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
 import java.util.function.IntSupplier;
 
 /** Single worker-owned output-mix handle shared by the routed insert effects. */
 final class RoutedEffect {
+  static final UUID HISTEN_SPEAKER = UUID.fromString("20cc2639-f52a-44e0-916b-7beead839d54");
   private final IntFunction<UUID> targetForMode;
   private final IntSupplier speakerLevel;
   private final Consumer<AudioEffect> watch;
@@ -57,6 +59,12 @@ final class RoutedEffect {
   boolean verified(int mode) {
     return engine != null && implementation.equals(targetForMode.apply(mode))
         && implementation.equals(engine.getDescriptor().uuid) && engine.hasControl() && engine.getEnabled();
+  }
+
+  HistenStatus readHistenStatus(BooleanSupplier mediaPlaying) {
+    if (!HISTEN_SPEAKER.equals(implementation) || engine == null)
+      return HistenStatus.UNAVAILABLE;
+    return HistenStatus.read(value -> engine.getParameter(0, value), mediaPlaying);
   }
 
   void stop() {

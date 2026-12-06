@@ -6,4 +6,8 @@
     <string name="effect_picker_next">›</string>
     <string name="effect_picker_speaker">%1$s · 请切换到平板扬声器或受支持的耳机</string>
     <string name="histen_speaker_only">%1$s · 请切换到平板扬声器</string>
+    <string name="histen_waiting_playback">等待媒体播放</string>
+    <string name="histen_unavailable">暂不可用</string>
+    <string name="histen_unreadable">无法读取预热状态</string>
+    <string name="histen_read_denied">无权限读取预热状态</string>
 </resources>

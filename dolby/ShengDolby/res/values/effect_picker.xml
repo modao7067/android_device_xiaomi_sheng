@@ -9,4 +9,9 @@
     <string name="effect_histen" translatable="false">Huawei Histen</string>
     <string name="histen_speaker_only">%1$s · Use the tablet speaker</string>
     <string name="effect_bose" translatable="false">Bose</string>
+    <string name="histen_picker_status" translatable="false">%1$s · %2$s</string>
+    <string name="histen_waiting_playback">Waiting for media playback</string>
+    <string name="histen_unavailable">Temporarily unavailable</string>
+    <string name="histen_unreadable">Cannot read warm-up status</string>
+    <string name="histen_read_denied">Permission denied reading warm-up status</string>
 </resources>
