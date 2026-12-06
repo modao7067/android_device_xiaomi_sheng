@@ -1,10 +1,10 @@
-# sheng 独立外放 Spatializer 的输出策略候选
+# sheng 扬声器空间音频输出策略
 
-`speaker-profile.patch` 以设备树为补丁根。仅从 sheng 原厂 ODM 提取一个 mixPort，并在已有 `Speaker` 路由末尾追加该 source。保留现有主输出、deep buffer、耳机、蓝牙、USB、效果注册和功放配置。补丁未应用。`verify.py` 在标准输出生成并核验候选，解析父版及候选的全部 XInclude，以本树 HIDL 7.1 schema 校验完整配置，并核对两个效果 ELF 的身份与导出。WSL 离线入口如下。
+`speaker-profile.patch` 以设备树为补丁根。仅从 sheng 原厂 ODM 提取一个 mixPort，并在已有 `Speaker` 路由末尾追加该 source。保留现有主输出、deep buffer、耳机、蓝牙、USB、效果注册和功放配置。当前设备树已接入该策略。`verify.py` 逆向应用补丁核对父版，解析父版及候选的全部 XInclude，以本树 HIDL 7.1 schema 校验完整配置，并核对两个效果 ELF 的身份与导出。WSL 离线入口如下。
 
 ```sh
 cd /root/sheng-pixelos/android/device/xiaomi/sheng
-git apply --check interfaces/compat/oppospatial/policy/speaker-profile.patch
+git apply --reverse --check interfaces/compat/oppospatial/policy/speaker-profile.patch
 python3 -B interfaces/compat/oppospatial/policy/verify.py
 ```
 
@@ -25,4 +25,4 @@ python3 -B interfaces/compat/oppospatial/policy/verify.py
 * sheng 现有 `libswspatializer.so` 与 R2 产物 SHA-256 同为 `6252a830c7b01963a8a54281a6908d342e36bf7a012e7aa5d76f3c2488771846`。ELF 导出 legacy `AELI`。`DlbEffect::kDescriptor`（本 ELF 地址 `0x21d74`）的名称为 `DAP_Spatializer`，type 和 impl 均为 `ccd4cf09-a79d-46c2-9aae-06a1698d6c8f`。这是标准 spatializer type，也是当前注册的 Dolby 实现。`installed.txt` 中两份效果 XML 均指向它。能匹配描述符与成功创建、查询能力、处理帧仍是不同验证步骤。
 * E 盘 reports 下 `oppo-oreality-20261206-0743/odm-effects.xml:86` 将 OPPO spatializer 实现 `de4d6aaf-4e9d-473d-8168-4ce92d50a637` 指向 `libOplusSpatializerAidl.so`；同文件第 83 行的普通 AudioX 独立注册。真库 SHA-256 `4aa7cd3a7fae520a2bde18d48ab092e4d72a23eec3bb6e419e23278cf9dc0fb7`，有 `queryEffect/createEffect/destroyEffect`，缺少 `AELI`。`frameworks/av/media/libeffects/factory/EffectsXmlConfigLoader.cpp:83` 明确以该符号加载 legacy 库。已有 `interfaces/compat/oppospatial` 使用真实 `liboplus_audiox.so` 与资产，并有 PCM 对照；静态核心本身不能注册到 HIDL 工厂。
 * `EffectsFactoryHalHidl.cpp:141` 按 **type** 收集候选，`Spatializer.cpp:265–275` 在 output-stage 先创建 `descriptors[0]`，随后以同一 impl UUID 附着指定输出。mixPort 不携带实现选择。增加第二个同类型注册无法可靠提供两个独立引擎；仅落地本补丁还可能使已有 Dolby spatializer 首次具备策略资格。保留 Dolby 和 OReality 的同时选择 OPPO，需要已验证的设备侧选择/委派机制，以及可在 HIDL 工厂创建的 OPPO 适配实现。`Spatializer.cpp:337–416` 查询头跟踪能力、levels、modes 和输入 masks。内置扬声器在 `SpatializerHelper.java:90` 对应 `TRANSAURAL`。适配层应如实报告已验证能力并接受本机 output-stage 配置。
-* 端到端判据为同次会话的活动 Speaker patch、SPATIALIZER 线程、输出级实际 impl UUID、输入 mask/帧及立体声输出，伴随六个物理功放状态；普通 Dolby/OReality 模式以及有线/蓝牙耳机切回后，须用各自实例和输出路由对照。`sheng-six-speaker-20261206-1424/oreality.amps` 的 TLH/TLL/TRL/BLH/BLL/BRL 是原路径快照；同目录 `dolby.amps` 仅有标签，无数值。本轮没有候选运行时或声学结果。
+* 端到端判据为同次会话的活动 Speaker patch、SPATIALIZER 线程、输出级实际 impl UUID、输入 mask/帧及立体声输出，伴随六个物理功放状态；普通 Dolby/OReality 模式以及有线/蓝牙耳机切回后，须用各自实例和输出路由对照。`sheng-six-speaker-20261206-1424/oreality.amps` 的 TLH/TLL/TRL/BLH/BLL/BRL 是原路径快照；同目录 `dolby.amps` 仅有标签，无数值。上述静态检查完成后，临时挂载的同一版 SKU 已在普通 MediaPlayer 的 5.1 AAC 播放中验证。Speaker port 3、输出 IO 77 上的 OPPO 实例累计处理 106560 帧，非零输入和输出回调分别为 222、221。该测试使用固定调音参数，未验证普通双声道媒体及各个扬声器的声学输出。

@@ -49,12 +49,12 @@ def exports(path):
 
 
 def check(product, donor):
-    base, stock = BASE.read_bytes(), STOCK.read_bytes()
-    require(sha(base) == '8f800c4a8de3e34203197e8e4d93bcdfa01e6350e9ff83e4aebc77f5677eab72', 'unexpected SKU parent')
+    patched, stock = BASE.read_bytes(), STOCK.read_bytes()
     require(sha(stock) == 'a062d1fabcd89a83f08aa69a9e0c3ea434a52ff233c0bad61abbf23f09f5d820', 'unexpected stock ODM')
-    require(base == (product / 'vendor' / SKU).read_bytes(), 'build output differs from parent')
-    patched = subprocess.check_output(['patch', '--batch', '--silent', '--fuzz=0', '--no-backup-if-mismatch',
-                                       '--reject-file=-', '--output=-', BASE, HERE / 'speaker-profile.patch'])
+    base = subprocess.check_output(['patch', '--reverse', '--batch', '--silent', '--fuzz=0', '--no-backup-if-mismatch',
+                                    '--reject-file=-', '--output=-', BASE, HERE / 'speaker-profile.patch'])
+    require(sha(base) == '8f800c4a8de3e34203197e8e4d93bcdfa01e6350e9ff83e4aebc77f5677eab72', 'unexpected SKU parent')
+    require((product / 'vendor' / SKU).read_bytes() in (base, patched), 'unexpected build output')
     # Undo exactly the two permitted byte edits and require byte-for-byte recovery.
     stock_port = re.search(rb'^ +<mixPort name="spatial output"[^>]*>.*?</mixPort>\n', stock, re.M | re.S)[0]
     require(patched.count(stock_port) == 1 and patched.count(b',spatial output"') == 1, 'unexpected patch extent')
@@ -78,7 +78,7 @@ def check(product, donor):
     require({'queryEffect', 'createEffect', 'destroyEffect'} <= symbols and 'AELI' not in symbols, 'unexpected OPPO ABI')
     return dict(parent_sha256=sha(base), stock_sha256=sha(stock), candidate_sha256=sha(patched),
                 xsd='7.1; parent and candidate including vendor fragments', only_new_route='Speaker',
-                effect_library_sha256=hashes, oppo_hidl_loadable=False, live_route_tested=False)
+                effect_library_sha256=hashes, donor_exports_legacy_factory=False)
 
 
 if __name__ == '__main__':

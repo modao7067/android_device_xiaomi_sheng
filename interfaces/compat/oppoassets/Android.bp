@@ -6,12 +6,13 @@ cc_defaults {
     strip: { none: true },
     stl: "none",
     shared_libs: ["liblog", "libdl", "libm", "libc"],
-    visibility: ["//visibility:private"],
+    defaults_visibility: ["//visibility:private"],
 }
 
 cc_prebuilt_library_shared {
     name: "libsheng_oppo_mnn",
     defaults: ["sheng_oppo_audio_prebuilt_defaults"],
+    visibility: ["//visibility:private"],
     stem: "libMNN",
     srcs: ["libMNN.so"],
 }
@@ -19,6 +20,7 @@ cc_prebuilt_library_shared {
 cc_prebuilt_library_shared {
     name: "libsheng_oppo_audiox",
     defaults: ["sheng_oppo_audio_prebuilt_defaults"],
+    visibility: ["//device/xiaomi/sheng/interfaces/compat/oppospatial:__pkg__"],
     stem: "liboplus_audiox",
     srcs: ["liboplus_audiox.so"],
     shared_libs: ["libsheng_oppo_mnn"],
