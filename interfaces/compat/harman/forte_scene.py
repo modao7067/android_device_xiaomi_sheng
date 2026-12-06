@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Build an offline speaker selector-6 lookup candidate from stock sheng Forte."""
+import argparse
+import hashlib
+import struct
+from pathlib import Path
+
+STOCK = 'd9c2b9bf1281337bebfcaf498b2a9d12bd583f548a86bdf006cf5f8683bde6e4'
+GRAPH = 0xb0000008
+TAG = 0xc0001003
+
+
+def words(*values):
+    return struct.pack(f'<{len(values)}I', *values)
+
+
+def adapt(data):
+    if hashlib.sha256(data).hexdigest() != STOCK:
+        raise ValueError('expected OS3.0.303.0.WNXCNXM stock Forte_acdb_cal.acdb')
+    chunks = {}
+    offset = 12
+    while offset < len(data):
+        name, size = struct.unpack_from('<4sI', data, offset)
+        chunks[name] = bytearray(data[offset + 8:offset + 8 + size])
+        offset += size + 8
+
+    lookup = chunks[b'MTKT']
+    matches = [(index, table) for index, (graph, tag, table) in enumerate(
+        struct.iter_unpack('<3I', lookup[4:])) if (graph, tag) == (GRAPH, TAG)]
+    (index, table), = matches
+    entries = chunks[b'MTLU']
+    keys, count = struct.unpack_from('<2I', entries, table)
+    if (keys, count) != (1, 4):
+        raise ValueError('unexpected stock selector table')
+    rows = entries[table + 8:table + 8 + 12 * count]
+    defs = [definition for selector, definition, _ in struct.iter_unpack('<3I', rows)]
+    if len(set(defs)) != 1 or chunks[b'MTDE'][defs[0]:defs[0]+12] != words(1, 0x43b1, 0x1000a109):
+        raise ValueError('unexpected speaker module instance or parameter')
+
+    # Offsets in this format are relative to each chunk. Append a private table
+    # so shared rows or pool entries for other graphs retain their original values.
+    pool = chunks[b'POOL']
+    offsets = chunks[b'MTDO']
+    new_offsets = len(offsets)
+    offsets.extend(words(1, len(pool)))
+    pool.extend(words(4, 6))
+    struct.pack_into('<I', lookup, 4 + 12 * index + 8, len(entries))
+    entries.extend(words(1, count + 1) + rows + words(6, defs[0], new_offsets))
+    body = b''.join(name + words(len(chunk)) + chunk for name, chunk in chunks.items())
+    return data[:8] + words(len(body)) + body
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('stock', type=Path)
+    parser.add_argument('candidate', type=Path, help='new offline output file')
+    args = parser.parse_args()
+    result = adapt(args.stock.read_bytes())
+    with args.candidate.open('xb') as out:
+        out.write(result)
+
+
+if __name__ == '__main__':
+    main()
