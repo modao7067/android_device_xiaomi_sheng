@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: Apache-2.0
+#include "aeli.h"
+#include <dlfcn.h>
+#include <errno.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <system/audio_effects/effect_spatializer.h>
+
+#define CHECK(e)                                                               \
+  do {                                                                         \
+    if (!(e)) {                                                                \
+      fprintf(stderr, "line %d: %s\n", __LINE__, #e);                          \
+      exit(1);                                                                 \
+    }                                                                          \
+  } while (0)
+static effect_handle_t h;
+static int status(uint32_t op, void *p, unsigned n) {
+  int reply = 1234;
+  uint32_t len = sizeof(reply);
+  int rc = (*h)->command(h, op, n, p, &len, &reply);
+  CHECK(rc == 0 && len == sizeof(reply));
+  return reply;
+}
+static int route(uint32_t dev) {
+  return (*h)->command(h, EFFECT_CMD_SET_DEVICE, 4, &dev, NULL, NULL);
+}
+static int level(uint8_t val) {
+  uint32_t buf[] = {0, 4, 1, SPATIALIZER_PARAM_LEVEL, 0};
+  memcpy(buf + 4, &val, 1);
+  return status(EFFECT_CMD_SET_PARAM, buf, 17);
+}
+static void query(uint32_t key, const void *expected, unsigned n) {
+  uint32_t buf[] = {0, 4, 64, key}, result[20] = {};
+  uint32_t len = sizeof(result);
+  CHECK(
+      !(*h)->command(h, EFFECT_CMD_GET_PARAM, sizeof(buf), buf, &len, result));
+  CHECK(result[1] == 4 && result[2] == n && result[3] == key && len == 16 + n);
+  if (expected)
+    CHECK(!result[0] && !memcmp(result + 4, expected, n));
+  else
+    CHECK((int)result[0] == -ENOTSUP);
+}
+static int tuning(const struct sheng_spatial_tuning *t, unsigned size) {
+  uint32_t buf[8] = {0, 4, size, SHENG_SPATIAL_PARAM_TUNING};
+  CHECK(size <= sizeof(*t));
+  memcpy(buf + 4, t, size);
+  return status(EFFECT_CMD_SET_PARAM, buf, 16 + size);
+}
+static void pending(void) {
+  float in[12] = {}, out[2] = {11, -11};
+  audio_buffer_t a = {.frameCount = 1, .f32 = in},
+                 b = {.frameCount = 1, .f32 = out};
+  CHECK((*h)->process(h, &a, &b) == -ENODATA);
+  CHECK(out[0] == 11 && out[1] == -11);
+  query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){0}, 1);
+}
+int main(int argc, char **argv) {
+  CHECK(argc == 5 || argc == 8);
+  void *so = dlopen(argv[1], RTLD_NOW);
+  if (!so)
+    fprintf(stderr, "%s\n", dlerror());
+  CHECK(so);
+  audio_effect_library_t *lib = dlsym(so, AUDIO_EFFECT_LIBRARY_INFO_SYM_AS_STR);
+  effect_uuid_t uuid = SHENG_SPATIAL_UUID;
+  effect_descriptor_t d;
+  CHECK(lib && lib->tag == AUDIO_EFFECT_LIBRARY_TAG &&
+        !lib->get_descriptor(&uuid, &d));
+  CHECK(!memcmp(&d.type, FX_IID_SPATIALIZER, sizeof(d.type)) &&
+        lib->get_descriptor(FX_IID_SPATIALIZER, &d) == -ENOENT);
+  CHECK(lib->create_effect(&uuid, AUDIO_SESSION_OUTPUT_MIX, 1, &h) ==
+            -ENOTSUP &&
+        !h);
+  CHECK(!lib->create_effect(&uuid, AUDIO_SESSION_OUTPUT_STAGE, 1, &h));
+  CHECK(!status(EFFECT_CMD_INIT, NULL, 0));
+  query(SPATIALIZER_PARAM_SUPPORTED_LEVELS, (uint8_t[]){2, 0, 1}, 3);
+  query(SPATIALIZER_PARAM_SUPPORTED_SPATIALIZATION_MODES, (uint8_t[]){1, 1}, 2);
+  query(SPATIALIZER_PARAM_SUPPORTED_CHANNEL_MASKS,
+        (uint32_t[]){4, 3, 0x3f, 0x63f, 0x2d63f}, 20);
+  query(SPATIALIZER_PARAM_HEADTRACKING_SUPPORTED, (uint8_t[]){0}, 1);
+  query(SPATIALIZER_PARAM_SPATIALIZED_CHANNEL_MASKS, NULL, 0);
+  uint32_t padded[] = {0, 4, 4, SPATIALIZER_PARAM_SUPPORTED_LEVELS, 0},
+           response[5] = {};
+  uint32_t length = sizeof(response);
+  CHECK(!(*h)->command(h, EFFECT_CMD_GET_PARAM, sizeof(padded), padded, &length,
+                       response));
+  CHECK(length == 19 && !response[0] && response[2] == 3);
+  length = 16;
+  CHECK(!(*h)->command(h, EFFECT_CMD_GET_PARAM, 16, padded, &length, response));
+  CHECK(length == 16 && (int)response[0] == -EINVAL);
+  CHECK(level(2) == -EINVAL);
+  unsigned mask = strtoul(argv[3], NULL, 16), width = __builtin_popcount(mask);
+  int add = !strcmp(argv[4], "add"), inplace = !strcmp(argv[4], "inplace");
+  effect_config_t cfg = {0};
+  cfg.inputCfg = (buffer_config_t){.mask = EFFECT_CONFIG_ALL,
+                                   .format = AUDIO_FORMAT_PCM_FLOAT,
+                                   .accessMode = EFFECT_BUFFER_ACCESS_READ,
+                                   .samplingRate = 48000,
+                                   .channels = mask};
+  cfg.outputCfg = cfg.inputCfg;
+  cfg.outputCfg.accessMode =
+      add ? EFFECT_BUFFER_ACCESS_ACCUMULATE : EFFECT_BUFFER_ACCESS_WRITE;
+  cfg.outputCfg.channels = 0x33;
+  CHECK(status(EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg)) == -EINVAL);
+  cfg.outputCfg.channels = 3;
+  cfg.inputCfg.samplingRate = 44100;
+  CHECK(status(EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg)) == -EINVAL);
+  cfg.inputCfg.samplingRate = 48000;
+  cfg.outputCfg.format = AUDIO_FORMAT_PCM_16_BIT;
+  CHECK(status(EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg)) == -EINVAL);
+  cfg.outputCfg.format = AUDIO_FORMAT_PCM_FLOAT;
+  cfg.inputCfg.channels = 0x33;
+  CHECK(status(EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg)) == -EINVAL);
+  cfg.inputCfg.channels = mask;
+  CHECK(!status(EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg)));
+  struct sheng_spatial_tuning tune = {width, 8, -9, 1};
+  if (argc == 8) {
+    tune.cap = strtoul(argv[5], NULL, 10);
+    tune.index = strtoul(argv[6], NULL, 10);
+    tune.db = strtof(argv[7], NULL);
+  }
+  CHECK(tuning(&tune, sizeof(tune)) == -ENOTSUP);
+  CHECK(status(EFFECT_CMD_ENABLE, NULL, 0) == -ENOTSUP);
+  CHECK(!route(AUDIO_DEVICE_OUT_SPEAKER));
+  int reply = 0;
+  length = sizeof(reply);
+  CHECK((*h)->command(h, EFFECT_CMD_FIRST_PROPRIETARY, sizeof(tune), &tune,
+                      &length, &reply) == -ENOTSUP);
+  CHECK(!status(EFFECT_CMD_ENABLE, NULL, 0));
+  CHECK(!level(1));
+  pending();
+  CHECK(!status(EFFECT_CMD_DISABLE, NULL, 0));
+  CHECK(!tuning(&tune, sizeof(tune)));
+  pending();
+  CHECK(!status(EFFECT_CMD_ENABLE, NULL, 0));
+  query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){1}, 1);
+  const struct sheng_spatial_tuning invalid[] = {
+      {0, 8, -9, 1}, {2, 7, -9, 1}, {2, 8, NAN, 1},
+      {2, 8, -9, 2}, {2, 16, 0, 1}, {6, 8, -18, 1}};
+  for (unsigned i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
+    CHECK(tuning(&invalid[i], sizeof(tune)) == -ENOTSUP);
+    pending();
+    CHECK(!tuning(&tune, sizeof(tune)));
+  }
+  uint32_t truncated[] = {0, 4, 16, SHENG_SPATIAL_PARAM_TUNING};
+  CHECK(status(EFFECT_CMD_SET_PARAM, truncated, sizeof(truncated)) == -EINVAL);
+  pending();
+  CHECK(!tuning(&tune, sizeof(tune)));
+  CHECK(tuning(&tune, 12) == -EINVAL);
+  pending();
+  CHECK(!tuning(&tune, sizeof(tune)));
+  CHECK(route(AUDIO_DEVICE_OUT_SPEAKER | AUDIO_DEVICE_OUT_WIRED_HEADPHONE) ==
+        -ENOTSUP);
+  CHECK(tuning(&tune, sizeof(tune)) == -ENOTSUP);
+  CHECK(!route(AUDIO_DEVICE_OUT_SPEAKER));
+  pending();
+  CHECK(!tuning(&tune, sizeof(tune)));
+  uint32_t tracks[] = {0,    4,   8, SPATIALIZER_PARAM_INPUT_CHANNEL_MASK,
+                       mask, 0x33};
+  CHECK(status(EFFECT_CMD_SET_PARAM, tracks, sizeof(tracks)) == -ENOTSUP);
+  pending();
+  CHECK(!status(EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg)));
+  CHECK(tuning(&tune, sizeof(tune)) == -ENOTSUP);
+  tracks[5] = mask;
+  CHECK(!status(EFFECT_CMD_SET_PARAM, tracks, sizeof(tracks)));
+  pending();
+  CHECK(!tuning(&tune, sizeof(tune)));
+  CHECK(!(*h)->command(h, EFFECT_CMD_RESET, 0, NULL, NULL, NULL));
+  query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){1}, 1);
+  // Reattach creates a new instance, even when the output handle is reused.
+  CHECK(!lib->release_effect(h));
+  CHECK(!lib->create_effect(&uuid, AUDIO_SESSION_OUTPUT_STAGE, 1, &h));
+  CHECK(!status(EFFECT_CMD_INIT, NULL, 0));
+  CHECK(!status(EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg)));
+  CHECK(!route(AUDIO_DEVICE_OUT_SPEAKER));
+  if (add) {
+    CHECK(!level(1));
+    CHECK(!tuning(&tune, sizeof(tune)));
+    pending();
+    CHECK(!status(EFFECT_CMD_ENABLE, NULL, 0));
+  } else if (inplace) {
+    CHECK(!tuning(&tune, sizeof(tune)));
+    CHECK(!status(EFFECT_CMD_ENABLE, NULL, 0));
+    pending();
+    CHECK(!level(1));
+  } else {
+    CHECK(!status(EFFECT_CMD_ENABLE, NULL, 0));
+    CHECK(!level(1));
+    pending();
+    CHECK(!tuning(&tune, sizeof(tune)));
+  }
+  query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){1}, 1);
+  size_t frames = 480 * (width + 10), total = frames + 480;
+  float *input = calloc(frames * width, sizeof(float)),
+        *reference = calloc(total * 2, sizeof(float));
+  CHECK(input && reference);
+  FILE *f = fopen(argv[2], "rb");
+  CHECK(f && fread(reference + 960, 8, frames, f) == frames && fgetc(f) == EOF);
+  fclose(f);
+  unsigned rng = 0x49623;
+  const float edges[] = {
+      1,          -1,          1.25f, -1.25f, 0x1.fffffep-1f, -0x1.fffffep-1f,
+      0x1.8p-31f, -0x1.8p-31f, 0.f,   -0.f};
+  for (size_t i = 0; i < frames * width; i++) {
+    unsigned ch = i % width, frame = i / width % 480, block = i / (width * 480);
+    rng = rng * 1664525u + 1013904223u;
+    float v = ((int)(rng >> 8) - 8388608) / 16777216.f;
+    if (!block || block >= width + 5 || (block <= width && ch != block - 1))
+      v = 0;
+    else if (block == width + 2)
+      v = edges[(ch + frame) % 10];
+    input[i] = v;
+  }
+  const unsigned chunks[] = {17, 463, 721, 103, 97};
+  size_t pos = 0, step = 0;
+  float buf[721 * 12], dest[721 * 2];
+  while (pos < total) {
+    if (step == 7)
+      CHECK(!status(EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg)));
+    if (step == 4)
+      CHECK(!tuning(&tune, sizeof(tune)));
+    if (pos == frames) {
+      CHECK(!level(0));
+      CHECK(!status(EFFECT_CMD_DISABLE, NULL, 0));
+    }
+    size_t n = chunks[step++ % 5], limit = pos < frames ? frames : total;
+    if (n > limit - pos)
+      n = limit - pos;
+    if (pos < frames)
+      memcpy(buf, input + pos * width, n * width * sizeof(float));
+    float *out = inplace ? buf : dest;
+    if (add)
+      for (size_t i = 0; i < 2 * n; i++)
+        out[i] = 0.25f;
+    audio_buffer_t a = {.frameCount = n, .f32 = buf},
+                   b = {.frameCount = n, .f32 = out};
+    CHECK(!(*h)->process(h, &a, &b));
+    for (size_t i = 0; i < 2 * n; i++) {
+      float expected = reference[pos * 2 + i];
+      if (add)
+        expected += 0.25f;
+      CHECK(!memcmp(out + i, &expected, sizeof(float)));
+    }
+    pos += n;
+  }
+  audio_buffer_t a = {.frameCount = 1, .f32 = buf},
+                 b = {.frameCount = 1, .f32 = dest};
+  CHECK((*h)->process(h, &a, &b) == -ENODATA);
+  CHECK(!status(EFFECT_CMD_ENABLE, NULL, 0));
+  CHECK(!level(1));
+  CHECK(route(AUDIO_DEVICE_OUT_BLUETOOTH_A2DP) == -ENOTSUP);
+  CHECK((*h)->process(h, &a, &b) == -ENODATA);
+  free(input);
+  free(reference);
+  CHECK(!lib->release_effect(h));
+  fprintf(stderr,
+          "Verified PCM and released instance; closing library handle\n");
+  CHECK(!dlclose(so));
+  printf(
+      "PASS mask=%#x mode=%s frames=%zu buffered=480 cap=%u index=%u db=%.0f\n",
+      mask, argv[4], frames, tune.cap, tune.index, tune.db);
+  return 0;
+}

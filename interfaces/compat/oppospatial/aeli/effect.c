@@ -1,0 +1,433 @@
+// SPDX-License-Identifier: Apache-2.0
+#include "../pcm_stream.h"
+#include "aeli.h"
+#include <errno.h>
+#include <math.h>
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+#include <system/audio_effects/effect_spatializer.h>
+
+static const effect_descriptor_t descriptor = {
+    .type = FX_IID_SPATIALIZER__,
+    .uuid = SHENG_SPATIAL_UUID,
+    .apiVersion = EFFECT_CONTROL_API_VERSION,
+    .flags = EFFECT_FLAG_TYPE_INSERT | EFFECT_FLAG_INSERT_FIRST |
+             EFFECT_FLAG_DEVICE_IND,
+    .name = "sheng OPPO speaker spatializer",
+    .implementor = "sheng",
+};
+static const uint32_t layouts[] = {
+    AUDIO_CHANNEL_OUT_STEREO, AUDIO_CHANNEL_OUT_5POINT1,
+    AUDIO_CHANNEL_OUT_7POINT1, AUDIO_CHANNEL_OUT_7POINT1POINT4};
+
+typedef struct {
+  struct effect_interface_s *ops;
+  pthread_mutex_t lock;
+  effect_config_t config;
+  struct sheng_spatial_tuning tuning;
+  uint32_t device, trackMask;
+  uint8_t level;
+  bool configured, tuned, enabled, draining, haveTrackMasks;
+  sheng_spatial_pcm_stream *stream;
+  float scratch[SPK_OUTPUT];
+} Instance;
+
+static bool speaker_configured(const Instance *s) {
+  return s->configured && s->device == AUDIO_DEVICE_OUT_SPEAKER &&
+         (!s->haveTrackMasks || s->trackMask == s->config.inputCfg.channels);
+}
+static int close_stream(Instance *s) {
+  s->draining = false;
+  int rc = sheng_spatial_pcm_stream_close(&s->stream);
+  return rc > 0 ? -EIO : rc;
+}
+static int open_if_ready(Instance *s) {
+  if (!s->enabled || !s->level || !s->tuned || s->stream)
+    return 0;
+  if (!speaker_configured(s))
+    return -ENOTSUP;
+  int rc = sheng_spatial_pcm_stream_open(
+      &s->stream, "/odm/etc/spatializer", 48000, s->config.inputCfg.channels,
+      s->config.outputCfg.channels, s->tuning.cap, s->tuning.index,
+      s->tuning.db, s->tuning.bank);
+  return rc > 0 ? -EIO : rc;
+}
+static int enable(Instance *s) {
+  if (!speaker_configured(s))
+    return -ENOTSUP;
+  if (!s->enabled) {
+    int rc = close_stream(s); // Drop any preceding disable tail.
+    if (rc)
+      return rc;
+    s->enabled = true;
+  }
+  int rc = open_if_ready(s);
+  if (rc)
+    s->enabled = false;
+  return rc;
+}
+static int forget_tuning(Instance *s) {
+  s->tuned = false;
+  return close_stream(s);
+}
+static bool valid_config(const effect_config_t *cfg) {
+  const buffer_config_t *in = &cfg->inputCfg, *out = &cfg->outputCfg;
+  unsigned required = EFFECT_CONFIG_CHANNELS | EFFECT_CONFIG_SMP_RATE |
+                      EFFECT_CONFIG_FORMAT | EFFECT_CONFIG_ACC_MODE;
+  if ((in->mask & required) != required || (out->mask & required) != required ||
+      in->format != AUDIO_FORMAT_PCM_FLOAT ||
+      out->format != AUDIO_FORMAT_PCM_FLOAT || in->samplingRate != 48000 ||
+      out->samplingRate != 48000 || out->channels != AUDIO_CHANNEL_OUT_STEREO ||
+      in->accessMode != EFFECT_BUFFER_ACCESS_READ ||
+      (out->accessMode != EFFECT_BUFFER_ACCESS_WRITE &&
+       out->accessMode != EFFECT_BUFFER_ACCESS_ACCUMULATE))
+    return false;
+  for (size_t i = 0; i < sizeof(layouts) / sizeof(*layouts); i++) {
+    if (layouts[i] == in->channels)
+      return true;
+  }
+  return false;
+}
+static int configure(Instance *s, const effect_config_t *cfg) {
+  bool valid = valid_config(cfg);
+  if (!valid || !s->configured ||
+      s->config.inputCfg.channels != cfg->inputCfg.channels) {
+    s->configured = false;
+    int rc = forget_tuning(s);
+    if (rc)
+      return rc;
+  }
+  if (!valid)
+    return -EINVAL;
+  s->config = *cfg;
+  s->configured = true;
+  return 0;
+}
+
+static int render(Instance *s, audio_buffer_t *in, audio_buffer_t *out) {
+  if (!s->stream || (!s->draining && (!s->enabled || !s->level)))
+    return -ENODATA;
+  if (!in || !out || !in->f32 || !out->f32 || !in->frameCount ||
+      in->frameCount != out->frameCount)
+    return -EINVAL;
+  size_t frames = in->frameCount;
+  unsigned width = __builtin_popcount(s->config.inputCfg.channels);
+  if (frames > SIZE_MAX / sizeof(float) / width)
+    return -EINVAL;
+  uintptr_t a = (uintptr_t)in->f32, b = (uintptr_t)out->f32;
+  if ((a < b && b - a < frames * width * sizeof(float)) ||
+      (a > b && a - b < frames * 2 * sizeof(float)))
+    return -EINVAL;
+  const bool add =
+      s->config.outputCfg.accessMode == EFFECT_BUFFER_ACCESS_ACCUMULATE;
+  float *dst = out->f32;
+  const float *src = in->f32;
+  if (s->draining) {
+    size_t n = 0;
+    int rc = sheng_spatial_pcm_stream_drain(
+        s->stream, s->scratch, frames < SPK_FRAMES ? frames : SPK_FRAMES, &n);
+    if (rc || !n) {
+      s->draining = false;
+      return rc ? (rc > 0 ? -EIO : rc) : -ENODATA;
+    }
+    for (size_t i = 0; i < n * 2; i++)
+      dst[i] = add ? dst[i] + s->scratch[i] : s->scratch[i];
+    if (!add)
+      memset(dst + n * 2, 0, (frames - n) * 2 * sizeof(float));
+    return 0;
+  }
+  if (!add) {
+    int rc =
+        sheng_spatial_pcm_stream_process(s->stream, src, frames, dst, frames);
+    return rc > 0 ? -EIO : rc;
+  }
+  // Validate the entire callback before committing the first scratch chunk.
+  if (frames > SPK_FRAMES)
+    for (size_t i = 0; i < frames * width; ++i)
+      if (!isfinite(src[i]))
+        return -EINVAL;
+  while (frames) {
+    size_t n = frames < SPK_FRAMES ? frames : SPK_FRAMES;
+    int rc = sheng_spatial_pcm_stream_process(s->stream, src, n, s->scratch, n);
+    if (rc)
+      return rc > 0 ? -EIO : rc;
+    for (size_t i = 0; i < n * 2; i++)
+      dst[i] += s->scratch[i];
+    frames -= n;
+    src += n * width;
+    dst += n * 2;
+  }
+  return 0;
+}
+static int process(effect_handle_t h, audio_buffer_t *in, audio_buffer_t *out) {
+  if (!h)
+    return -EINVAL;
+  Instance *s = (Instance *)h;
+  if (pthread_mutex_trylock(&s->lock))
+    return -EBUSY;
+  int rc = render(s, in, out);
+  pthread_mutex_unlock(&s->lock);
+  return rc;
+}
+
+static int get_param(Instance *s, uint32_t size, const effect_param_t *p,
+                     uint32_t *len, effect_param_t *r) {
+  const size_t header = sizeof(*p) + sizeof(uint32_t);
+  // AudioPolicy sends the key only; the HIDL wrapper may reserve the value
+  // area.
+  if (!p || size < header || p->psize != 4 ||
+      (size != header && size - header != p->vsize) || !len || !r ||
+      *len < header)
+    return -EINVAL;
+  uint32_t key;
+  memcpy(&key, p->data, 4);
+  const uint8_t levels[] = {2, SPATIALIZATION_LEVEL_NONE,
+                            SPATIALIZATION_LEVEL_MULTICHANNEL};
+  const uint8_t modes[] = {1, SPATIALIZATION_MODE_TRANSAURAL}, noTracking = 0;
+  uint32_t masks[1 + sizeof(layouts) / sizeof(*layouts)];
+  const void *v = NULL;
+  size_t n = 0;
+  const uint8_t activeLevel =
+      s->enabled && s->stream ? s->level : SPATIALIZATION_LEVEL_NONE;
+  switch (key) {
+  case SPATIALIZER_PARAM_SUPPORTED_LEVELS:
+    v = levels;
+    n = sizeof(levels);
+    break;
+  case SPATIALIZER_PARAM_LEVEL:
+    v = &activeLevel;
+    n = 1;
+    break;
+  case SPATIALIZER_PARAM_SUPPORTED_SPATIALIZATION_MODES:
+    v = modes;
+    n = sizeof(modes);
+    break;
+  case SPATIALIZER_PARAM_HEADTRACKING_SUPPORTED:
+    v = &noTracking;
+    n = 1;
+    break;
+  case SPATIALIZER_PARAM_SUPPORTED_CHANNEL_MASKS:
+    masks[0] = sizeof(layouts) / sizeof(*layouts);
+    memcpy(masks + 1, layouts, sizeof(layouts));
+    v = masks;
+    n = sizeof(masks);
+    break;
+  }
+  int status = !v ? -ENOTSUP : n > p->vsize || n > *len - header ? -EINVAL : 0;
+  r->status = status;
+  r->psize = 4;
+  r->vsize = status ? 0 : n;
+  memcpy(r->data, &key, 4);
+  if (!status)
+    memcpy(r->data + 4, v, n);
+  *len = header + r->vsize;
+  return 0;
+}
+_Static_assert(sizeof(struct sheng_spatial_tuning) == 16, "tuning wire size");
+static int set_tuning(Instance *s, const uint8_t *value, size_t size) {
+  if (!speaker_configured(s))
+    return -ENOTSUP;
+  struct sheng_spatial_tuning t;
+  if (size != sizeof(t)) {
+    forget_tuning(s);
+    return -EINVAL;
+  }
+  memcpy(&t, value, sizeof(t));
+  bool knownCap =
+      t.cap == 2 || t.cap == 4 || t.cap == 6 || t.cap == 8 || t.cap == 12;
+  // Only tuples compared against the stationary donor in mapping/check_pcm.py.
+  bool normal = t.index == 8 && t.db == -9.f;
+  bool endpoint =
+      s->config.inputCfg.channels == AUDIO_CHANNEL_OUT_7POINT1 && t.cap == 6 &&
+      ((t.index == 0 && t.db == -18.f) || (t.index == 16 && t.db == 0.f));
+  if (!knownCap || t.bank != 1 || !(normal || endpoint)) {
+    forget_tuning(s);
+    return -ENOTSUP;
+  }
+  if (!s->tuned || memcmp(&t, &s->tuning, sizeof(t))) {
+    int rc = forget_tuning(s);
+    if (rc)
+      return rc;
+    s->tuning = t;
+    s->tuned = true;
+  }
+  return open_if_ready(s);
+}
+static int set_param(Instance *s, uint32_t size, const effect_param_t *p) {
+  size_t header = sizeof(*p) + 4;
+  if (!p || size < header || p->psize != 4)
+    return -EINVAL;
+  uint32_t key;
+  memcpy(&key, p->data, 4);
+  if (p->vsize != size - header) {
+    if (key == SHENG_SPATIAL_PARAM_TUNING)
+      forget_tuning(s);
+    return -EINVAL;
+  }
+  const uint8_t *v = (const uint8_t *)p->data + 4;
+  if (key == SHENG_SPATIAL_PARAM_TUNING)
+    return set_tuning(s, v, p->vsize);
+  if (key == SPATIALIZER_PARAM_LEVEL) {
+    if (p->vsize != 1 || *v > SPATIALIZATION_LEVEL_MULTICHANNEL)
+      return -EINVAL;
+    s->level = *v;
+    return open_if_ready(s);
+  }
+  if (key == SPATIALIZER_PARAM_INPUT_CHANNEL_MASK) {
+    s->haveTrackMasks = true;
+    s->trackMask = 0;
+    if (!p->vsize || p->vsize % 4) {
+      forget_tuning(s);
+      return -EINVAL;
+    }
+    memcpy(&s->trackMask, v, 4);
+    for (size_t i = 4; i < p->vsize; i += 4) {
+      uint32_t mask;
+      memcpy(&mask, v + i, 4);
+      if (mask != s->trackMask) {
+        s->trackMask = 0;
+        break;
+      }
+    }
+    if (!s->configured || s->trackMask != s->config.inputCfg.channels) {
+      forget_tuning(s);
+      return -ENOTSUP;
+    }
+    return 0;
+  }
+  return -ENOTSUP;
+}
+static int dispatch(Instance *s, uint32_t op, uint32_t size, void *p,
+                    uint32_t *len, void *reply) {
+  if (op == EFFECT_CMD_GET_PARAM)
+    return get_param(s, size, p, len, reply);
+  if (op == EFFECT_CMD_SET_DEVICE) {
+    if (!p || size != 4)
+      return -EINVAL;
+    memcpy(&s->device, p, 4);
+    if (s->device != AUDIO_DEVICE_OUT_SPEAKER) {
+      forget_tuning(s);
+      return -ENOTSUP;
+    }
+    return 0;
+  }
+  if (op == EFFECT_CMD_RESET) {
+    if (size)
+      return -EINVAL;
+    int rc = close_stream(s);
+    return rc ? rc : open_if_ready(s);
+  }
+  if (!reply || !len)
+    return -EINVAL;
+  if (op == EFFECT_CMD_GET_CONFIG) {
+    if (size || !s->configured || *len < sizeof(s->config))
+      return -EINVAL;
+    memcpy(reply, &s->config, sizeof(s->config));
+    *len = sizeof(s->config);
+    return 0;
+  }
+  if (*len < sizeof(int32_t))
+    return -EINVAL;
+  int rc;
+  switch (op) {
+  case EFFECT_CMD_INIT:
+    if (size)
+      return -EINVAL;
+    rc = close_stream(s);
+    s->enabled = false;
+    s->configured = s->tuned = s->haveTrackMasks = false;
+    s->level = 0;
+    s->device = 0;
+    break;
+  case EFFECT_CMD_SET_CONFIG:
+    rc = p && size == sizeof(s->config) ? configure(s, p) : -EINVAL;
+    break;
+  case EFFECT_CMD_SET_PARAM:
+    rc = set_param(s, size, p);
+    break;
+  case EFFECT_CMD_ENABLE:
+    rc = size ? -EINVAL : enable(s);
+    break;
+  case EFFECT_CMD_DISABLE:
+    if (size)
+      return -EINVAL;
+    rc = s->enabled ? 0 : -ENODATA;
+    s->draining |= s->enabled && s->stream != NULL;
+    s->enabled = false;
+    break;
+  default:
+    return -ENOTSUP;
+  }
+  memcpy(reply, &rc, sizeof(rc));
+  *len = sizeof(rc);
+  return 0;
+}
+static int command(effect_handle_t h, uint32_t op, uint32_t size, void *p,
+                   uint32_t *len, void *reply) {
+  if (!h)
+    return -EINVAL;
+  Instance *s = (Instance *)h;
+  pthread_mutex_lock(&s->lock);
+  int rc = dispatch(s, op, size, p, len, reply);
+  pthread_mutex_unlock(&s->lock);
+  return rc;
+}
+static int describe(effect_handle_t h, effect_descriptor_t *out) {
+  if (!h || !out)
+    return -EINVAL;
+  *out = descriptor;
+  return 0;
+}
+static struct effect_interface_s ops = {
+    .process = process, .command = command, .get_descriptor = describe};
+static int lookup(const effect_uuid_t *id, effect_descriptor_t *out) {
+  if (!id || !out)
+    return -EINVAL;
+  if (memcmp(id, &descriptor.uuid, sizeof(*id)))
+    return -ENOENT;
+  *out = descriptor;
+  return 0;
+}
+static int create(const effect_uuid_t *id, int32_t session, int32_t io,
+                  effect_handle_t *out) {
+  (void)io;
+  if (!out)
+    return -EINVAL;
+  *out = NULL;
+  effect_descriptor_t d;
+  int rc = lookup(id, &d);
+  if (rc)
+    return rc;
+  if (session != AUDIO_SESSION_OUTPUT_STAGE)
+    return -ENOTSUP;
+  Instance *s = calloc(1, sizeof(*s));
+  if (!s)
+    return -ENOMEM;
+  rc = pthread_mutex_init(&s->lock, NULL);
+  if (rc) {
+    free(s);
+    return -rc;
+  }
+  s->ops = &ops;
+  *out = &s->ops;
+  return 0;
+}
+static int release(effect_handle_t h) {
+  if (!h)
+    return -EINVAL;
+  Instance *s = (Instance *)h;
+  int rc = close_stream(s);
+  pthread_mutex_destroy(&s->lock);
+  free(s);
+  return rc;
+}
+__attribute__((visibility("default"))) audio_effect_library_t
+    AUDIO_EFFECT_LIBRARY_INFO_SYM = {.tag = AUDIO_EFFECT_LIBRARY_TAG,
+                                     .version = EFFECT_LIBRARY_API_VERSION_3_0,
+                                     .name = "sheng OPPO speaker spatializer",
+                                     .implementor = "sheng",
+                                     .create_effect = create,
+                                     .release_effect = release,
+                                     .get_descriptor = lookup};

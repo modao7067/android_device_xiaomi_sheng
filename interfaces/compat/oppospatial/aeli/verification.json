@@ -1,0 +1,78 @@
+{
+  "scope": "AELI arm64 local cross-build and QEMU legacy ABI replay",
+  "run": "/root/sheng-pixelos/android/device/xiaomi/sheng/interfaces/compat/oppospatial/aeli/out.k0jhMDV1",
+  "library_sha256": "2462d9838aec42b63452c6bb6395bff556d71a1b74f890f024508249de1fca24",
+  "pcm_base": "e19482c8d1fefb32090b986ed46905d50437453d",
+  "donor_comparison_base": "a3b0dc5a03f632a0c542492bd0eb751e6e262f78",
+  "cases": [
+    "PASS mask=0x3 mode=write frames=5760 buffered=480 cap=2 index=8 db=-9",
+    "PASS mask=0x3 mode=write frames=5760 buffered=480 cap=4 index=8 db=-9",
+    "PASS mask=0x3 mode=write frames=5760 buffered=480 cap=6 index=8 db=-9",
+    "PASS mask=0x3 mode=write frames=5760 buffered=480 cap=8 index=8 db=-9",
+    "PASS mask=0x3 mode=write frames=5760 buffered=480 cap=12 index=8 db=-9",
+    "PASS mask=0x3 mode=add frames=5760 buffered=480 cap=2 index=8 db=-9",
+    "PASS mask=0x3 mode=inplace frames=5760 buffered=480 cap=2 index=8 db=-9",
+    "PASS mask=0x3f mode=write frames=7680 buffered=480 cap=2 index=8 db=-9",
+    "PASS mask=0x3f mode=write frames=7680 buffered=480 cap=4 index=8 db=-9",
+    "PASS mask=0x3f mode=write frames=7680 buffered=480 cap=6 index=8 db=-9",
+    "PASS mask=0x3f mode=write frames=7680 buffered=480 cap=8 index=8 db=-9",
+    "PASS mask=0x3f mode=write frames=7680 buffered=480 cap=12 index=8 db=-9",
+    "PASS mask=0x3f mode=add frames=7680 buffered=480 cap=6 index=8 db=-9",
+    "PASS mask=0x3f mode=inplace frames=7680 buffered=480 cap=6 index=8 db=-9",
+    "PASS mask=0x63f mode=write frames=8640 buffered=480 cap=2 index=8 db=-9",
+    "PASS mask=0x63f mode=write frames=8640 buffered=480 cap=4 index=8 db=-9",
+    "PASS mask=0x63f mode=write frames=8640 buffered=480 cap=6 index=8 db=-9",
+    "PASS mask=0x63f mode=write frames=8640 buffered=480 cap=8 index=8 db=-9",
+    "PASS mask=0x63f mode=write frames=8640 buffered=480 cap=12 index=8 db=-9",
+    "PASS mask=0x63f mode=add frames=8640 buffered=480 cap=8 index=8 db=-9",
+    "PASS mask=0x63f mode=inplace frames=8640 buffered=480 cap=8 index=8 db=-9",
+    "PASS mask=0x2d63f mode=write frames=10560 buffered=480 cap=2 index=8 db=-9",
+    "PASS mask=0x2d63f mode=write frames=10560 buffered=480 cap=4 index=8 db=-9",
+    "PASS mask=0x2d63f mode=write frames=10560 buffered=480 cap=6 index=8 db=-9",
+    "PASS mask=0x2d63f mode=write frames=10560 buffered=480 cap=8 index=8 db=-9",
+    "PASS mask=0x2d63f mode=write frames=10560 buffered=480 cap=12 index=8 db=-9",
+    "PASS mask=0x2d63f mode=add frames=10560 buffered=480 cap=12 index=8 db=-9",
+    "PASS mask=0x2d63f mode=inplace frames=10560 buffered=480 cap=12 index=8 db=-9",
+    "PASS mask=0x63f mode=write frames=8640 buffered=480 cap=6 index=0 db=-18",
+    "PASS mask=0x63f mode=write frames=8640 buffered=480 cap=6 index=16 db=0"
+  ],
+  "explicit_tuning": {
+    "key": "0x53485001",
+    "transport": "EFFECT_CMD_SET_PARAM, psize 4, vsize 16",
+    "evidence": "22 donor parameter tuples from mapping/check_pcm.py, plus 8 additional access-mode comparisons"
+  },
+  "device_evidence": "reports/oppo-spatial-route-20261207-004040 (read-only earlier snapshot)",
+  "observed_route": "primary and deep buffer stereo PCM24 packed 48000 Hz; no spatializer output profile; mSpatOutput=0",
+  "failure": {
+    "command": "bash verify.sh ../out.mapping.of5uGlto",
+    "initial_log": "out.BzW85B14/run.log",
+    "trace": "out.BzW85B14/trace.log",
+    "controlled_reproduction": "out.kLyPjbfZ/unload-control.log",
+    "observation": "Without NODELETE, PCM comparison and effect release finish, then library teardown produces SIGSEGV. With NODELETE all twelve processes exit successfully. Precise donor fault site unresolved."
+  },
+  "not_verified": [
+    "Production producer and lifecycle for cap/index/dB/bank on the selected sheng instance",
+    "End-to-end Java/Binder/HIDL delivery to this implementation in the installed image",
+    "Latest DSO running on physical sheng",
+    "GPU execution",
+    "Device speaker playback, active output routing and acoustic positions",
+    "Real-time scheduling and callback deadlines"
+  ],
+  "replay_sha256": "7d453ee04dcf5a3e921e5d923bc1de13e75a8aa87e1c2128b1676d3ae03b3d2e",
+  "command": "bash verify.sh ../out.mapping.of5uGlto",
+  "lifecycle": [
+    "Fresh output-stage instance with no inherited tuning; WRITE: ENABLE, LEVEL, tuning; ACCUMULATE: LEVEL, tuning, ENABLE; same-buffer WRITE: tuning, ENABLE, LEVEL",
+    "Pending GET_PARAM LEVEL=NONE and process=-ENODATA with untouched output; disable cancels pending enable",
+    "Private command rejected; invalid length, cap, bank, index and non-finite gain rejected; prior tuning invalidated",
+    "Combined speaker/headphone route and conflicting packed track masks invalidate tuning; Bluetooth rejected",
+    "RESET reopens active stream; repeating tuning and valid PCM configuration preserves sample history; LEVEL NONE then DISABLE drains 480 frames"
+  ],
+  "user_reported_physical_replay": {
+    "slot": "A",
+    "environment": "isolated mount namespace",
+    "run": "/root/sheng-pixelos/android/device/xiaomi/sheng/interfaces/compat/oppospatial/aeli/out.ZsnbTRP1",
+    "library_sha256": "dce0a64d9fede4d9a0a70d6c5179784aa460c549ef9ab5e82facbf7a2cfadc3f",
+    "replay_sha256": "d3ebc2d93e0eb62dbc6510905cd623edde8c8a4bb14777876b00ec0c1b982144",
+    "result": "Mainline reports 12/12 final PCM comparisons and restored system mounts. Earlier build used the proprietary command."
+  }
+}
