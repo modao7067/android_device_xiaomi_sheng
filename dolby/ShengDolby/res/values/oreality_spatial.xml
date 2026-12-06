@@ -9,6 +9,6 @@
     <string name="spatial_format">Current playback format is unsupported</string>
     <string name="spatial_wet">Spatial audio is on</string>
     <string name="spatial_unverified">Connecting to the audio output…</string>
-    <string name="spatial_route">%1$s · Available when headphones are connected</string>
-    <string name="spatial_picker_name">OPPO spatial audio</string>
+    <string name="spatial_route">Available when headphones are connected</string>
+    <string name="spatial_unavailable">Currently unavailable</string>
 </resources>

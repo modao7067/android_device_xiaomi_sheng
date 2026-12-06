@@ -9,6 +9,6 @@
     <string name="spatial_format">目前播放格式不支援空間音訊</string>
     <string name="spatial_wet">空間音訊已生效</string>
     <string name="spatial_unverified">正在連接音訊輸出…</string>
-    <string name="spatial_route">%1$s · 連接耳機時可用</string>
-    <string name="spatial_picker_name">OPPO 空間音訊</string>
+    <string name="spatial_route">連接耳機時可用</string>
+    <string name="spatial_unavailable">暫時無法使用</string>
 </resources>
