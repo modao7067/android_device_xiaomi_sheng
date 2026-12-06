@@ -22,8 +22,14 @@ static void store_int(unsigned char *base, size_t offset, int value) {
     memcpy(base + offset, &value, sizeof(value));
 }
 
+void compare_stream(const char *dir, unsigned index, float db, unsigned bank,
+                    const int32_t *input, const int32_t *reference, size_t frames);
+
 int main(int argc, char **argv) {
-    if (argc != 4) return 2;
+    if (argc != 4 && argc != 5) return 2;
+    int frames = argc == 5 ? atoi(argv[4]) : 24 * SPK_FRAMES;
+    if (frames < 0 || frames > 24 * SPK_FRAMES) return 2;
+    static int32_t capture_in[24 * SPK_INPUT], capture_out[24 * SPK_OUTPUT];
     FILE *pcm = fdopen(3, "wb");
     CHECK(pcm);
     int index = atoi(argv[1]), bank = atoi(argv[2]);
@@ -62,12 +68,15 @@ int main(int argc, char **argv) {
     CHECK(!sheng_speaker_open(&s, dir, index, db, bank));
     uint32_t rng = 1;
     int nonzero[2] = {0};
-    for (int block = 0; block < 24; ++block) {
+    for (int block = 0; block * SPK_FRAMES < frames; ++block) {
         int32_t input[SPK_INPUT], aliased[SPK_INPUT], expected[SPK_OUTPUT];
+        int valid = frames - block * SPK_FRAMES;
+        if (valid > SPK_FRAMES) valid = SPK_FRAMES;
         for (int i = 0; i < SPK_INPUT; ++i) {
             rng = 1664525u * rng + 1013904223u;
-            input[i] = block < 16 && (slot == -1 || slot == i % 4) ? (int)(rng >> 8) - 8388608 : 0;
+            input[i] = i < valid * 4 && block < 16 && (slot == -1 || slot == i % 4) ? (int)(rng >> 8) - 8388608 : 0;
         }
+        if (argc == 5) memcpy(capture_in + block * SPK_INPUT, input, sizeof(input));
         memcpy(aliased, input, sizeof(input));
         float pose[8] = {0};
         CHECK(!render(context, handle, input, expected, 4, SPK_FRAMES, pose));
@@ -82,9 +91,11 @@ int main(int argc, char **argv) {
             }
             nonzero[i%2] += expected[i] != 0;
         }
-        CHECK(fwrite(expected, sizeof(expected), 1, pcm) == 1);
+        if (argc == 5) memcpy(capture_out + block * SPK_OUTPUT, expected, sizeof(expected));
+        CHECK(fwrite(expected, 2 * sizeof(int32_t), valid, pcm) == (size_t)valid);
     }
-    CHECK((slot == 4) ? (!nonzero[0] && !nonzero[1]) : (nonzero[0] && nonzero[1]));
+    if (argc == 5) compare_stream(dir, index, db, bank, capture_in, capture_out, frames);
+    if (argc == 4) CHECK((slot == 4) ? (!nonzero[0] && !nonzero[1]) : (nonzero[0] && nonzero[1]));
     CHECK(!sheng_speaker_close(&s) && !s && !sheng_speaker_close(&s));
     room_close(context);
     void *aide = oplus_algo_spat_get_aide_handle(handle);

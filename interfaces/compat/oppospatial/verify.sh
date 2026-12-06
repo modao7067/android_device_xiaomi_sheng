@@ -27,8 +27,9 @@ flags=(--target=aarch64-linux-android35 -nostdlibinc -std=c11 -Wall -Wextra -Wer
        -isystem "$headers/kernel/uapi" -isystem "$headers/kernel/android/uapi")
 crt=$prior/soong/.intermediates/bionic/libc/crtbegin_dynamic/android_arm64_armv8-2a-dotprod_kryo/crtbegin_dynamic.o
 "$clang/clang" "${flags[@]}" -c "$src/speaker.c" -o speaker.o
-"$clang/llvm-ar" rcs libsheng_oppo_spatial_speaker.a speaker.o
-"$clang/clang" "${flags[@]}" -nostdlib -pie -fuse-ld=lld "$crt" "$src/compare.c" libsheng_oppo_spatial_speaker.a -Lroot/odm/lib64 -Lroot/system/lib64 -lOplusSpatializerAidl -loplus_audiox -lc -o compare
+"$clang/clang" "${flags[@]}" -c "$src/stream.c" -o stream.o
+"$clang/llvm-ar" rcs libsheng_oppo_spatial_speaker.a speaker.o stream.o
+"$clang/clang" "${flags[@]}" -nostdlib -pie -fuse-ld=lld "$crt" "$src/compare.c" "$src/compare_stream.c" libsheng_oppo_spatial_speaker.a -Lroot/odm/lib64 -Lroot/system/lib64 -lOplusSpatializerAidl -loplus_audiox -lc -o compare
 libs=$out/root/odm/lib64:$out/root/system/lib64:$product/system/lib64:$product/system/lib64/bootstrap:$product/vendor/lib64:$product/system_ext/lib64
 run() {
     qemu-aarch64 -L "$out/root" -E "LD_LIBRARY_PATH=$libs" "$out/root/system/bin/linker64" "$out/compare" "$@" 3> "$1-$2-$3.pcm" > "$1-$2-$3.log" 2>&1 || { tail -15 "$1-$2-$3.log"; return 1; }
@@ -50,3 +51,16 @@ if actual != expected:
     sys.exit('PCM digests differ from recorded OEM reference')
 PY
 printf 'PASS %d streams, 23040 exact S32 samples per stream\n' "$(wc -l < outputs.sha256)"
+
+mkdir stream-tests
+run_stream() {
+    local base="stream-tests/$1-$2-$3-$4"
+    qemu-aarch64 -L "$out/root" -E "LD_LIBRARY_PATH=$libs" "$out/root/system/bin/linker64" "$out/compare" "$@" 3> "$base.pcm" > "$base.log" 2>&1 || { tail -15 "$base.log"; return 1; }
+    test "$(stat -c %s "$base.pcm")" = "$(( $4 * 8 ))"
+    if (( $4 == 11520 )); then cmp "$base.pcm" "$1-$2-$3.pcm"; fi
+    grep -a 'PASS stream frames=' "$base.log"
+}
+for n in 0 1 479 480 481 2057 11520; do run_stream 8 0 -1 "$n"; done
+for slot in {0..4}; do run_stream 8 0 "$slot" 11520; done
+run_stream 15 1 -1 4703
+(cd stream-tests && sha256sum -- *.pcm > reference.sha256)
