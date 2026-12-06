@@ -30,7 +30,6 @@ public final class AtmosApplication extends ContextWrapper {
       EFFECT_HARMAN = 2,
       EFFECT_DOLBY = 3,
       EFFECT_OREALITY = 4;
-  private static final UUID OREALITY = UUID.fromString("fa3eb8d7-a19d-49d5-9ad4-b41d34e06072");
   private static final UUID MI_SOUND = UUID.fromString("5b8e36a5-144a-4c38-b1d7-0002a5d5c51b");
   static final int SCENE_MUSIC = 1, SCENE_MOVIE = 2, SCENE_AUTO = 4;
   private static final int MI_SCENE_PARAMETER = 15;
@@ -102,9 +101,10 @@ public final class AtmosApplication extends ContextWrapper {
   private final Handler worker;
   private AudioEffect effect;
   private AudioEffect miSound;
-  private AudioEffect oReality;
+  private final OReality oReality;
   private boolean monitoringRoute;
-  private volatile boolean headphoneRoute, oRealityRegistered;
+  private boolean headphonesRegistered, speakerRegistered;
+  private volatile int oRealityRouteHint = R.string.effect_picker_unavailable;
   private IBinder audioServer;
   private long version;
   private final ConcurrentHashMap<String, AtomicLong> parameterVersions = new ConcurrentHashMap<>();
@@ -115,11 +115,10 @@ public final class AtmosApplication extends ContextWrapper {
 
   private void onAudioServerDeath() {
     audioServer = null;
-    if (oReality != null) {
-      try { oReality.release(); } catch (RuntimeException error) { Log.w("ShengDolby", "Release after server death", error); }
-      oReality = null;
-    }
-    oRealityRegistered = false;
+    try { oReality.serverDied(); }
+    catch (RuntimeException error) { Log.w("ShengDolby", "Release after server death", error); }
+    headphonesRegistered = speakerRegistered = false;
+    oRealityRouteHint = R.string.effect_picker_unavailable;
     if (effect != null) {
       try {
         effect.release();
@@ -151,6 +150,7 @@ public final class AtmosApplication extends ContextWrapper {
     HandlerThread thread = new HandlerThread("ShengAtmos");
     thread.start();
     worker = new Handler(thread.getLooper());
+    oReality = new OReality(this::mediaImplementation, this::speakerLevel, this::watch);
     shengTone = new ShengTone(worker, preferences, this::onToneStateChanged);
     serverDeath = () -> worker.post(this::onAudioServerDeath);
     getSystemService(AudioManager.class).registerAudioPlaybackCallback(
@@ -163,36 +163,62 @@ public final class AtmosApplication extends ContextWrapper {
             if (active) worker.postDelayed(restorePlayingScene, 180);
           }
         }, worker);
+    registerReceiver(new android.content.BroadcastReceiver() {
+      @Override public void onReceive(Context context, android.content.Intent intent) {
+        if (desiredEffect == EFFECT_OREALITY && workerGeneration == requestGeneration
+            && oReality.isSpeaker() && intent.getIntExtra(AudioManager.EXTRA_VOLUME_STREAM_TYPE, -1)
+                == AudioManager.STREAM_MUSIC) {
+          try { oReality.syncSpeakerLevel(); }
+          catch (RuntimeException error) {
+            Log.w("ShengDolby", "Rechecking OReality after volume change", error);
+            applyEffect();
+          }
+        }
+      }
+    }, new android.content.IntentFilter(AudioManager.VOLUME_CHANGED_ACTION), null, worker, Context.RECEIVER_NOT_EXPORTED);
     worker.post(() -> {
       try {
         getSystemService(AudioManager.class).addOnDevicesForAttributesChangedListener(
             MEDIA, worker::post, (attributes, devices) -> {
-              refreshHeadphoneRoute();
               if (desiredEffect == EFFECT_OREALITY) applyEffect();
+              else availableOReality();
             });
         monitoringRoute = true;
       } catch (RuntimeException error) {
-        Log.w("ShengDolby", "Headphone route monitoring unavailable", error);
+        Log.w("ShengDolby", "Media route monitoring unavailable", error);
       }
       applyEffect();
     });
   }
 
-  boolean hasHeadphoneRoute() { return headphoneRoute; }
-  boolean hasOReality() { return oRealityRegistered; }
+  int oRealityRouteHint() { return oRealityRouteHint; }
 
-  private void refreshHeadphoneRoute() {
-    headphoneRoute = false;
-    if (!monitoringRoute) return;
+  private UUID mediaImplementation() {
+    if (!monitoringRoute) return null;
     try {
-      var outputs = getSystemService(AudioManager.class).getAudioDevicesForAttributes(MEDIA);
-      if (outputs.size() != 1) return;
-      int type = outputs.get(0).getType();
-      headphoneRoute = type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
-          || type == AudioDeviceInfo.TYPE_WIRED_HEADSET || type == AudioDeviceInfo.TYPE_USB_HEADSET
-          || type == AudioDeviceInfo.TYPE_BLE_HEADSET;
+      var outputs = getSystemService(AudioManager.class).getDevicesForAttributes(MEDIA);
+      return outputs.size() == 1 ? OReality.forOutput(outputs.get(0).getType()) : null;
     } catch (RuntimeException error) {
-      Log.w("ShengDolby", "Unable to read headphone route", error);
+      Log.w("ShengDolby", "Unable to read media route", error);
+      return null;
+    }
+  }
+
+  private UUID availableOReality() {
+    UUID route = mediaImplementation();
+    boolean registered = (OReality.SPEAKER.equals(route) && speakerRegistered)
+        || (OReality.HEADPHONES.equals(route) && headphonesRegistered);
+    oRealityRouteHint = registered ? 0 : route == null && (headphonesRegistered || speakerRegistered)
+        ? R.string.effect_picker_speaker : R.string.effect_picker_unavailable;
+    return registered ? route : null;
+  }
+
+  private void refreshORealityRegistry() {
+    headphonesRegistered = speakerRegistered = false;
+    var descriptors = AudioEffect.queryEffects();
+    if (descriptors != null) for (var descriptor : descriptors) {
+      headphonesRegistered |= OReality.HEADPHONES.equals(descriptor.uuid);
+      speakerRegistered |= OReality.SPEAKER.equals(descriptor.uuid);
     }
   }
 
@@ -472,7 +498,9 @@ public final class AtmosApplication extends ContextWrapper {
     if (!verifyMode(mode)) throw new IllegalStateException("Exclusive engine readback mismatch");
     synchronized (this) {
       if (workerGeneration != requestGeneration) return;
-      if (mode != committedEffect || !preferences.contains("selected_effect")) {
+      // Keep the user's OReality selection across a transient empty or unsupported route.
+      boolean suspended = mode == EFFECT_OFF && desiredEffect == EFFECT_OREALITY;
+      if (!suspended && (mode != committedEffect || !preferences.contains("selected_effect"))) {
         if (!preferences
             .edit()
             .putInt("selected_effect", mode)
@@ -591,15 +619,16 @@ public final class AtmosApplication extends ContextWrapper {
   }
 
   private void watch(AudioEffect engine) {
-    engine.setControlStatusListener((unused, control) -> worker.post(reconcile));
-    engine.setEnableStatusListener(
-        (unused, enabled) -> {
-          boolean wanted =
-              (engine == effect && desiredEffect == EFFECT_DOLBY)
-                  || (engine == miSound && desiredEffect == EFFECT_XIAOMI)
-                  || (engine == oReality && desiredEffect == EFFECT_OREALITY);
-          if (enabled != wanted) worker.post(reconcile);
-        });
+    engine.setControlStatusListener((unused, control) -> {
+      if (engine == effect || engine == miSound || oReality.owns(engine)) worker.post(reconcile);
+    });
+    engine.setEnableStatusListener((unused, enabled) -> {
+      if (engine != effect && engine != miSound && !oReality.owns(engine)) return;
+      boolean wanted = (engine == effect && desiredEffect == EFFECT_DOLBY)
+          || (engine == miSound && desiredEffect == EFFECT_XIAOMI)
+          || (oReality.owns(engine) && desiredEffect == EFFECT_OREALITY);
+      if (enabled != wanted) worker.post(reconcile);
+    });
   }
 
   private void setMiSoundEnabled(boolean enabled) {
@@ -630,13 +659,14 @@ public final class AtmosApplication extends ContextWrapper {
       throw new IllegalStateException("DAP switch readback mismatch");
   }
 
+  private int speakerLevel() {
+    AudioManager audio = getSystemService(AudioManager.class);
+    return OReality.volumeLevel(audio.getStreamVolume(AudioManager.STREAM_MUSIC),
+        audio.getStreamMinVolume(AudioManager.STREAM_MUSIC), audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+  }
+
   private void applyMode(int selection) {
-    if (selection != EFFECT_OREALITY && oReality != null) {
-      if (oReality.getEnabled() && (oReality.setEnabled(false) != AudioEffect.SUCCESS || oReality.getEnabled()))
-        throw new IllegalStateException("Unable to disable OReality");
-      oReality.release();
-      oReality = null;
-    }
+    if (selection != EFFECT_OREALITY) oReality.stop();
     if (selection == EFFECT_XIAOMI) {
       setDolbyEnabled(false);
       setMiSoundEnabled(true);
@@ -644,14 +674,7 @@ public final class AtmosApplication extends ContextWrapper {
       // Disable MiSound before changing DAP so both engines never overlap.
       setMiSoundEnabled(false);
       setDolbyEnabled(selection == EFFECT_DOLBY);
-      if (selection == EFFECT_OREALITY) {
-        if (oReality == null) {
-          oReality = new AudioEffect(TYPE_NULL, OREALITY, 0, 0);
-          watch(oReality);
-        }
-        if (!oReality.hasControl() || (!oReality.getEnabled() && oReality.setEnabled(true) != AudioEffect.SUCCESS))
-          throw new IllegalStateException("Unable to enable OReality");
-      }
+      if (selection == EFFECT_OREALITY) oReality.enable(availableOReality());
     }
   }
 
@@ -662,9 +685,8 @@ public final class AtmosApplication extends ContextWrapper {
     boolean dapInstance = effect.getEnabled();
     boolean miEngine = miSound != null && miSound.getEnabled();
     if (selection == EFFECT_OREALITY) {
-      refreshHeadphoneRoute();
-      if (!headphoneRoute || oReality == null || !oReality.hasControl() || !oReality.getEnabled()) return false;
-    } else if (oReality != null) return false;
+      if (!oReality.verified()) return false;
+    } else if (oReality.present()) return false;
     return dapEngine == (selection == EFFECT_DOLBY)
         && dapInstance == (selection == EFFECT_DOLBY)
         && miEngine == (selection == EFFECT_XIAOMI);
@@ -700,26 +722,26 @@ public final class AtmosApplication extends ContextWrapper {
         effect = new AudioEffect(TYPE_NULL, DAP, 10, 0);
         watch(effect);
       }
-      refreshHeadphoneRoute();
-      oRealityRegistered = false;
-      var descriptors = AudioEffect.queryEffects();
-      if (descriptors != null) for (AudioEffect.Descriptor d : descriptors) {
-        if (OREALITY.equals(d.uuid)) { oRealityRegistered = true; break; }
-      }
-      if (desiredEffect == EFFECT_OREALITY && (!headphoneRoute || !oRealityRegistered))
-        desiredEffect = committedEffect == EFFECT_OREALITY ? EFFECT_OFF : committedEffect;
-      switchAndVerify(desiredEffect, false);
+      refreshORealityRegistry();
+      UUID target = availableOReality();
+      if (desiredEffect == EFFECT_OREALITY && target == null && committedEffect != EFFECT_OREALITY)
+        desiredEffect = committedEffect;
+      switchAndVerify(desiredEffect == EFFECT_OREALITY && target == null ? EFFECT_OFF : desiredEffect, false);
     } catch (android.os.RemoteException | RuntimeException failure) {
+      try { oReality.stop(); }
+      catch (RuntimeException cleanup) { failure.addSuppressed(cleanup); }
       reportError(failure);
       if (workerGeneration == requestGeneration
           && desiredEffect != committedEffect
           && effect != null) {
         desiredEffect = committedEffect;
         try {
-          refreshHeadphoneRoute();
-          if (desiredEffect == EFFECT_OREALITY && !headphoneRoute) desiredEffect = EFFECT_OFF;
-          switchAndVerify(desiredEffect, true);
+          int rollbackMode = desiredEffect == EFFECT_OREALITY && availableOReality() == null
+              ? EFFECT_OFF : desiredEffect;
+          switchAndVerify(rollbackMode, true);
         } catch (RuntimeException rollback) {
+          try { oReality.stop(); }
+          catch (RuntimeException cleanup) { rollback.addSuppressed(cleanup); }
           reportError(rollback);
         }
       }

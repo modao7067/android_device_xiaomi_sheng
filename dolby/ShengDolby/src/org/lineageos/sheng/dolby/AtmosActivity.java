@@ -40,6 +40,8 @@ public final class AtmosActivity extends Activity {
             R.string.effect_harman, R.string.app_name, R.string.effect_oreality};
     private TextView effectValue;
     private android.app.Dialog selectionPage;
+    private android.app.Dialog effectPicker;
+    private int pickerHint, pickerSelection;
     private int checkedEffect = MiSoundAudition.UNKNOWN;
     private TextView listenStatus;
     private MiSoundAudition audition;
@@ -59,6 +61,11 @@ public final class AtmosActivity extends Activity {
         @Override public void run() {
             if (checkedEffect == MiSoundAudition.XIAOMI) controller.refreshSpeakerScene();
             if (!dragging && seen != controller.getState().version) update();
+            if (effectPicker != null && effectPicker.isShowing()
+                    && (pickerHint != controller.oRealityRouteHint() || pickerSelection != checkedEffect)) {
+                effectPicker.dismiss();
+                showEffects();
+            }
             handler.postDelayed(this, 400);
         }
     };
@@ -349,21 +356,25 @@ public final class AtmosActivity extends Activity {
     private void showEffects() {
         int[] order = {MiSoundAudition.DOLBY, MiSoundAudition.XIAOMI, MiSoundAudition.HARMAN, MiSoundAudition.OREALITY, MiSoundAudition.OFF};
         String[] names = new String[order.length];
+        pickerHint = controller.oRealityRouteHint();
+        pickerSelection = checkedEffect;
         int checked = -1;
         boolean[] unavailable = new boolean[order.length];
         for (int i = 0; i < order.length; i++) {
             names[i] = getString(EFFECT_TITLES[order[i]]);
             int hint = 0;
-            if (order[i] == MiSoundAudition.HARMAN || (order[i] == MiSoundAudition.OREALITY && !controller.hasOReality()))
+            if (order[i] == MiSoundAudition.HARMAN)
                 hint = R.string.effect_picker_unavailable;
-            else if (order[i] == MiSoundAudition.OREALITY && !controller.hasHeadphoneRoute())
-                hint = R.string.effect_picker_headphones;
+            else if (order[i] == MiSoundAudition.OREALITY) hint = pickerHint;
             if (hint != 0) { unavailable[i] = true; names[i] = getString(hint, names[i]); }
             if (order[i] == checkedEffect) checked = i;
         }
         openChoices(R.string.select_effect, names, checked, unavailable, i -> {
-            if (audition != null && order[i] != checkedEffect) audition.choose(order[i]);
+            // Off can also cancel OReality while its saved route is temporarily unavailable.
+            if (audition != null && (order[i] != checkedEffect || order[i] == MiSoundAudition.OFF))
+                audition.choose(order[i]);
         });
+        effectPicker = selectionPage;
     }
 
     private void openChoices(int title, String[] labels, int selected, boolean[] unavailable,
@@ -415,7 +426,10 @@ public final class AtmosActivity extends Activity {
             list.addView(row);
         }
         sheet.setContentView(page);
-        sheet.setOnDismissListener(d -> { if (selectionPage == sheet) selectionPage = null; });
+        sheet.setOnDismissListener(d -> {
+            if (selectionPage == sheet) selectionPage = null;
+            if (effectPicker == sheet) effectPicker = null;
+        });
         sheet.getWindow().setWindowAnimations(R.style.ShengPickerMotion);
         sheet.show();
         sheet.getWindow().setDecorFitsSystemWindows(false);
