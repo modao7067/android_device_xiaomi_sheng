@@ -5,4 +5,5 @@
     <string name="dolby_tone">杜比音色</string>
     <string name="effect_picker_next">›</string>
     <string name="effect_picker_speaker">%1$s · 請切換至平板揚聲器或支援的耳機</string>
+    <string name="histen_speaker_only">%1$s · 請切換至平板揚聲器</string>
 </resources>

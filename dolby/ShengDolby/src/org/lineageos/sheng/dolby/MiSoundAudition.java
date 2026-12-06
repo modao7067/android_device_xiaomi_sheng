@@ -7,7 +7,8 @@ import android.app.Activity;
 final class MiSoundAudition {
     static final int UNKNOWN = AtmosApplication.EFFECT_UNKNOWN, OFF = AtmosApplication.EFFECT_OFF,
             XIAOMI = AtmosApplication.EFFECT_XIAOMI, HARMAN = AtmosApplication.EFFECT_HARMAN,
-            DOLBY = AtmosApplication.EFFECT_DOLBY, OREALITY = AtmosApplication.EFFECT_OREALITY;
+            DOLBY = AtmosApplication.EFFECT_DOLBY, OREALITY = AtmosApplication.EFFECT_OREALITY,
+            HISTEN = AtmosApplication.EFFECT_HISTEN;
     interface Listener { void onState(int selected, String message); }
     private final Activity activity;
     private final AtmosApplication controller;
@@ -31,7 +32,7 @@ final class MiSoundAudition {
         if (!started) return;
         showHarmanNotice = option == HARMAN;
         if (showHarmanNotice) { render(controller.getState()); return; }
-        if (option == OFF || option == XIAOMI || option == DOLBY || option == OREALITY) {
+        if (option == OFF || option == XIAOMI || option == DOLBY || option == OREALITY || option == HISTEN) {
             listener.onState(UNKNOWN, activity.getString(R.string.mi_pending));
             controller.setSelectedEffect(option);
         }
@@ -41,7 +42,7 @@ final class MiSoundAudition {
         if (!started) return;
         int selected = state.ready ? state.selectedEffect : UNKNOWN;
         int message = showHarmanNotice ? R.string.mi_harman_pending : state.failed ? R.string.apply_failed
-                : selected == XIAOMI ? R.string.mi_global_enabled : (selected == DOLBY || selected == OREALITY) ? R.string.enabled
+                : selected == XIAOMI ? R.string.mi_global_enabled : (selected == DOLBY || selected == OREALITY || selected == HISTEN) ? R.string.enabled
                 : selected == OFF ? R.string.disabled : R.string.waiting;
         listener.onState(selected, activity.getString(message));
     }
