@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compile and install the source kernel's Qualcomm and tablet modules."""
 from pathlib import Path
-import argparse, hashlib, json, os, runpy, shutil, subprocess, sys
+import argparse, hashlib, json, os, shutil, subprocess, sys
 
 assert sys.version_info >= (3, 11), 'Use the Android tree prebuilt Python (3.11 or newer)'
 
@@ -11,7 +11,6 @@ parser.add_argument('--install-root',type=Path)
 args=parser.parse_args()
 core=args.kernel_out.resolve()
 tools=Path(__file__).resolve().parent
-kernel_overlays=tools.parent/'interfaces/kernel/6.18'
 rom=tools.parents[3]
 source_project=rom/'kernel/xiaomi/sheng-build'
 deps=rom.parent/'diagnostics/kernel618-android-deps'
@@ -54,38 +53,7 @@ if args.install_root is None:
     if not sources.exists():
         sources.symlink_to(source_project/'sources',target_is_directory=True)
     assert sources.is_symlink() and sources.resolve()==(source_project/'sources').resolve()
-    for patch in sorted((kernel_overlays/'android-module-patches').glob('*.patch')):
-        subprocess.run(['git','apply','--check',str(patch)],cwd=project,env=env,check=True)
-        subprocess.run(['git','apply',str(patch)],cwd=project,env=env,check=True)
     run(['bash',project/'scripts/prepare.sh'])
-    # Clean R2 inputs can predate the keyboard state/recovery overlays.
-    # Later patches edit their headers; the final source contract pins the files.
-    keyboard = b/'k618/sheng-ports/keyboard'
-    for header, name in (
-            ('sheng_nanosic_state.h', '0036-keyboard-cached-connection-state.patch'),
-            ('sheng_nanosic_recovery.h', '0037-keyboard-timeout-firmware-recovery.patch')):
-        if not (keyboard/header).is_file():
-            patch = kernel_overlays/'patches'/name
-            subprocess.run(['git','apply','--check',str(patch)],cwd=b,env=env,check=True)
-            subprocess.run(['git','apply',str(patch)],cwd=b,env=env,check=True)
-    # Later keyboard patches edit earlier hunks. Verify the entire final file
-    # set before trying to replay individual patches on an incremental build.
-    series = [kernel_overlays/'patches'/name for name in (
-        '0038-keyboard-panel-state.patch', '0039-keyboard-boot-readiness.patch',
-        '0040-keyboard-sleep-caps.patch')]
-    pins = runpy.run_path(str(project/'scripts/android_source_contract.py'))['EXPECTED']
-    touched = {line.removeprefix('+++ b/') for patch in series
-               for line in patch.read_text().splitlines() if line.startswith('+++ b/')}
-    if not all((b/name).is_file() and sha(b/name) == pins[name] for name in touched):
-        for patch in series:
-            applied = subprocess.run(['git','apply','--reverse','--check',str(patch)],
-                                     cwd=b,env=env,capture_output=True).returncode == 0
-            if not applied:
-                subprocess.run(['git','apply','--check',str(patch)],cwd=b,env=env,check=True)
-                subprocess.run(['git','apply',str(patch)],cwd=b,env=env,check=True)
-    run([sys.executable, tools/'prepare_sheng_dp_usb.py', '--source-root', b/'k618'])
-    run([sys.executable, tools/'prepare_sheng_charge_error_contract.py', '--source-root', b/'k618'])
-    run([sys.executable, tools/'prepare_sheng_wlan_response.py', '--source-root', b/'k618'])
     out=b/'k618/out-gki'
     if not out.exists():
         out.symlink_to(core,target_is_directory=True)
