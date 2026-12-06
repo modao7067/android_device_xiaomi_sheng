@@ -28,10 +28,6 @@ final class OppoSpatialStatus {
         flags = b.getInt(72);
     }
 
-    static boolean verifiedCurve(int step, float db, int max) {
-        return step == 1 && max == 25 && Math.abs(db + 55.157894f) < .01f;
-    }
-
     boolean sameOutput(OppoSpatialStatus other) {
         return other != null && io == other.io && instance == other.instance;
     }

@@ -15,8 +15,6 @@ import android.media.audiofx.AudioEffect;
 import android.os.Handler;
 import android.os.SystemClock;
 import android.util.Log;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.util.UUID;
 
 /** AudioService owns the native handle. This worker manages only its speaker enrollment. */
@@ -38,6 +36,7 @@ final class OppoSpatial {
     private final Runnable poll = this::observe;
     private boolean registered, selected;
     private OppoSpatialStatus previous;
+    private OppoSpatialVolume appliedVolume;
     private int appliedBank = -1;
     private OppoSpatialStatus appliedOutput;
     private final Spatializer spatializer;
@@ -91,13 +90,14 @@ final class OppoSpatial {
         return devices.size() == 1 && SPEAKER.equalTypeAddress(devices.get(0));
     }
 
-    private float verifiedDb() {
+    private OppoSpatialVolume speakerVolume() {
         VolumeInfo volume = volumes.getDeviceVolume(MUSIC, SPEAKER);
         int step = volume.getVolumeIndex();
         if (!volume.hasStreamType() || volume.getStreamType() != AudioManager.STREAM_MUSIC
-                || volume.isMuted() || step != 1) return Float.NaN;
+                || step < 0 || step > volume.getMaxVolumeIndex()) return null;
         float db = audio.getStreamVolumeDb(AudioManager.STREAM_MUSIC, step, SPEAKER.getType());
-        return OppoSpatialStatus.verifiedCurve(step, db, volume.getMaxVolumeIndex()) ? db : Float.NaN;
+        return OppoSpatialVolume.fromSpeaker(step, volume.getMaxVolumeIndex(),
+                volume.isMuted() || audio.isStreamMute(AudioManager.STREAM_MUSIC), db);
     }
 
     void route() {
@@ -111,7 +111,7 @@ final class OppoSpatial {
                     // A supported helper with its global feature disabled may have no native handle.
                     // An attached AudioService owner returns zero here while the route is idle.
                     spatializer.getOutput();
-                    hint = Float.isFinite(verifiedDb()) ? 0 : R.string.spatial_volume;
+                    hint = 0;
                 }
             }
         } catch (RuntimeException error) { Log.w("ShengDolby", "Spatial speaker capability", error); }
@@ -132,6 +132,7 @@ final class OppoSpatial {
 
     private void release() {
         previous = appliedOutput = null;
+        appliedVolume = null;
         appliedBank = -1;
         attachBy = 0;
         nextTuningAttempt = 0;
@@ -169,14 +170,15 @@ final class OppoSpatial {
             release();
             return context.getString(status);
         }
-        if (!enrollment.acquire()) return context.getString(R.string.spatial_busy);
-        // isEnabled() describes the routed device. A false value cannot identify who
-        // disabled the global feature. Never turn on all saved routes to claim this one.
-        if (!spatializer.isEnabled()) {
+        OppoSpatialVolume volume = speakerVolume();
+        if (volume == null || volume.silent) {
             release();
-            return context.getString(R.string.spatial_busy);
+            return context.getString(volume == null ? R.string.spatial_unverified : R.string.spatial_muted);
         }
-        int io = spatializer.getOutput();
+        if (!enrollment.acquire()) return context.getString(R.string.spatial_busy);
+        // Membership is persisted before AudioService finishes switching the output.
+        // Give the system time to attach without toggling any other saved route.
+        int io = spatializer.isEnabled() ? spatializer.getOutput() : 0;
         if (io <= 0) {
             long now = SystemClock.elapsedRealtime();
             if (attachBy == 0) attachBy = now + 5000;
@@ -192,24 +194,20 @@ final class OppoSpatial {
             release();
             return context.getString(R.string.spatial_attach);
         }
-        float curve = verifiedDb();
-        if (!Float.isFinite(curve)) { release(); return context.getString(R.string.spatial_volume); }
         if (s.unsupportedCap()) { release(); return context.getString(R.string.spatial_format); }
         var display = context.getSystemService(android.hardware.display.DisplayManager.class)
                 .getDisplay(android.view.Display.DEFAULT_DISPLAY);
         if (display == null) { release(); return context.getString(R.string.spatial_unverified); }
         // c17 stationary speaker bank table, in Display rotation order: 1, 0, 1, 0.
         int bank = 1 - (display.getRotation() & 1);
-        boolean tuned = s.cap > 0 && s.index == 1 && s.db == curve && s.bank == bank;
+        boolean tuned = volume.isApplied(s, appliedOutput, bank);
         // Some framework failures only produce a log. Retry an unconfirmed tuning with backoff.
         long now = SystemClock.elapsedRealtime();
         if (s.device == SPEAKER.getInternalType() && (!s.sameOutput(appliedOutput) || bank != appliedBank
+                || appliedVolume == null || !volume.matches(appliedVolume.index, appliedVolume.db)
                 || (!tuned && now >= nextTuningAttempt))) {
-            // At verified step 1 use the donor integer index directly (level 1).
-            // cap=0 follows this output's track metadata. Curve dB was checked against PortVol at 1/25.
-            byte[] value = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
-                    .putInt(0).putInt(1).putFloat(curve).putInt(bank).array();
-            spatializer.setEffectParameter(TUNING, value);
+            spatializer.setEffectParameter(TUNING, volume.tuning(bank));
+            appliedVolume = volume;
             appliedOutput = s;
             appliedBank = bank;
             nextTuningAttempt = now + 3000;

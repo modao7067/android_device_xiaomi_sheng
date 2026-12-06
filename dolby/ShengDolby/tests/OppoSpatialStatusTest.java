@@ -29,9 +29,5 @@ public final class OppoSpatialStatusTest {
         } catch (IllegalArgumentException expected) { }
         assert new OppoSpatialStatus(wire(77, instance, 0, 2, 0, 3), 77).unsupportedCap();
         assert !current.unsupportedCap();
-        assert OppoSpatialStatus.verifiedCurve(1, -55.157894f, 25);
-        assert !OppoSpatialStatus.verifiedCurve(1, -9f, 25);
-        assert !OppoSpatialStatus.verifiedCurve(1, Float.NaN, 25);
-        assert !OppoSpatialStatus.verifiedCurve(2, -55.157894f, 25);
     }
 }

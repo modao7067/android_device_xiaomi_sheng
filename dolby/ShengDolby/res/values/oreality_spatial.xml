@@ -1,7 +1,7 @@
 <resources>
     <string name="spatial_title">Spatial audio</string>
     <string name="spatial_external">%1$s is already enabled in system speaker settings</string>
-    <string name="spatial_volume">For now, set media volume to the first step above mute to use spatial audio.</string>
+    <string name="spatial_muted">Media is muted</string>
     <string name="spatial_busy">Spatializer unavailable or in use. Retrying…</string>
     <string name="spatial_attach">Waiting for speaker output</string>
     <string name="spatial_wait_play">Waiting for media playback</string>

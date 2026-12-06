@@ -1,7 +1,7 @@
 <resources>
     <string name="spatial_title">空間音訊</string>
     <string name="spatial_external">系統已獨立啟用揚聲器%1$s</string>
-    <string name="spatial_volume">目前僅支援最低一格媒體音量</string>
+    <string name="spatial_muted">媒體已靜音</string>
     <string name="spatial_busy">空間音訊服務無法使用或使用中，正在重試…</string>
     <string name="spatial_attach">等待揚聲器輸出</string>
     <string name="spatial_wait_play">等待媒體播放</string>
