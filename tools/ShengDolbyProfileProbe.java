@@ -10,7 +10,7 @@ public final class ShengDolbyProfileProbe {
     private static void snapshot(AudioEffect effect, String label) {
         int profile = StockDms.getProfile(effect);
         System.out.println(label + " profile=" + profile + " enabled=" + StockDms.isEnabled(effect)
-                + " control=" + effect.hasControl());
+                + " control=" + effect.hasControl() + " effect_id=" + effect.getId());
         for (int parameter : new int[]{104, 105, 106, 108, 110}) {
             System.out.println("PARAM profile=" + profile + " id=" + parameter + " value="
                     + Arrays.toString(StockDms.getParameter(effect, profile, parameter)));
