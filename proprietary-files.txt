@@ -1883,6 +1883,8 @@ vendor/lib64/sensors.ssc.so
 vendor/lib64/soundfx/libasphere.so
 vendor/lib64/soundfx/libdlbvol.so
 vendor/lib64/soundfx/libhwdap.so
+# sheng OS2.0.211.0.VNXCNXM (Android 15)
+vendor/lib64/soundfx/libmisoundfx.so|dcd8502ed5b6624d3b3ef4d95379845902e58386
 vendor/lib64/soundfx/libquasar.so
 vendor/lib64/soundfx/libswgamedap.so
 vendor/lib64/soundfx/libswspatializer.so
