@@ -7,4 +7,5 @@
     <string name="tone_editor_choose_style">选择声音风格</string>
     <string name="tone_editor_edit_custom">编辑自定义均衡器</string>
     <string name="tone_editor_selected">已选中</string>
+    <string name="eq_route_unavailable">当前输出暂不可调节均衡器</string>
 </resources>

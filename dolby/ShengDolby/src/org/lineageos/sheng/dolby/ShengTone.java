@@ -9,7 +9,7 @@ import android.util.Log;
 import java.util.Arrays;
 
 /**
- * Process-owned, optional session-zero EQ. All handle and preference access is on the audio worker.
+ * Process-owned, optional playback EQ. All handle and preference access is on the audio worker.
  */
 public final class ShengTone {
   public static final class State {
@@ -17,7 +17,16 @@ public final class ShengTone {
     public final int preset, minLevel, maxLevel;
     public final int[] frequenciesHz, levels;
 
-    private State(String[] names, int selected, short[] range, int[] frequencies, int[] gains) {
+    final long attachment;
+
+    // The configured bundle stores gain in whole dB. Android exposes millibels.
+    int dolbyBandLevel(int level) {
+      int rounded = Integer.signum(level) * ((Math.abs(level) + 50) / 100) * 100;
+      return Math.max(minLevel, Math.min(maxLevel, rounded));
+    }
+
+    private State(long attachment, String[] names, int selected, short[] range, int[] frequencies, int[] gains) {
+      this.attachment = attachment;
       presets = names;
       preset = selected;
       minLevel = range[0];
@@ -34,6 +43,8 @@ public final class ShengTone {
   private Equalizer equalizer;
   private int selectedEffect = AtmosApplication.EFFECT_UNKNOWN;
   private State state;
+  private int port, session;
+  private long attachment;
 
   ShengTone(Handler handler, SharedPreferences prefs, Runnable onChanged) {
     worker = handler;
@@ -49,16 +60,20 @@ public final class ShengTone {
     return "tone." + selectedEffect + "." + parameter;
   }
 
-  void activate(int effect) {
-    if (!AtmosApplication.supportsTone(effect)) {
+  void activate(int effect, int outputPort, int playbackSession) {
+    if (!AtmosApplication.supportsTone(effect) || playbackSession < 0) {
       release();
       return;
     }
-    if (equalizer != null && selectedEffect != effect) release();
+    if (equalizer != null && (selectedEffect != effect || port != outputPort || session != playbackSession))
+      release();
     try {
       if (equalizer == null) {
         selectedEffect = effect;
-        final Equalizer eq = new Equalizer(0, 0);
+        port = outputPort;
+        session = playbackSession;
+        attachment++;
+        final Equalizer eq = new Equalizer(0, session);
         equalizer = eq;
         eq.setControlStatusListener(
             (unused, control) ->
@@ -157,6 +172,8 @@ public final class ShengTone {
     try {
       if (!editable() || band < 0 || band >= state.levels.length) return;
       int clamped = Math.max(state.minLevel, Math.min(state.maxLevel, level));
+      boolean dolby = selectedEffect == AtmosApplication.EFFECT_DOLBY;
+      if (dolby) clamped = state.dolbyBandLevel(clamped);
       equalizer.setBandLevel((short) band, (short) clamped);
       int[] levels = state.levels.clone();
       levels[band] = equalizer.getBandLevel((short) band);
@@ -164,8 +181,9 @@ public final class ShengTone {
         publish(null);
         return;
       }
+      if (dolby && levels[band] != clamped) throw new IllegalStateException("EQ band readback mismatch");
       if (state.preset == -1 && Arrays.equals(state.levels, levels)) return;
-      State next = new State(state.presets, -1, new short[]{(short)state.minLevel, (short)state.maxLevel},
+      State next = new State(attachment, state.presets, -1, new short[]{(short)state.minLevel, (short)state.maxLevel},
           state.frequenciesHz, levels);
       saveCurve(next.preset, levels);
       publish(next);
@@ -188,7 +206,7 @@ public final class ShengTone {
   private void capture(int preset, int[] expected) {
     int bands = equalizer.getNumberOfBands();
     short[] range = equalizer.getBandLevelRange();
-    if (bands <= 0 || range[0] > 0 || range[1] < 0) {
+    if (bands <= 0 || range[0] >= range[1] || range[0] > 0 || range[1] < 0) {
       throw new IllegalStateException("Invalid EQ capabilities");
     }
     String[] names = new String[equalizer.getNumberOfPresets()];
@@ -216,7 +234,7 @@ public final class ShengTone {
       throw new IllegalStateException("EQ curve readback mismatch");
     }
     saveCurve(preset, levels);
-    publish(new State(names, preset, range, frequencies, levels));
+    publish(new State(attachment, names, preset, range, frequencies, levels));
   }
 
   private void saveCurve(int preset, int[] levels) {

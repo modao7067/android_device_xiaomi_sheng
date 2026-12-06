@@ -20,20 +20,15 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toolbar;
-import java.util.Locale;
 
 public final class AtmosActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final int[] modes = {0, 1, 2, 8, 3};
+    private static final int[] modes = {0, 1, 2, 8, 3};
     private final int[] modeLabels = {R.string.dynamic, R.string.movie, R.string.music, R.string.voice, R.string.custom};
-    private final int[] modeDescriptions = {R.string.dynamic_description, R.string.movie_description,
-            R.string.music_description, R.string.voice_description, R.string.custom_description};
     private AtmosApplication controller;
     private MonetSwitch dialog;
     private static final int[] EFFECT_TITLES = {R.string.effect_off, R.string.effect_xiaomi,
@@ -48,14 +43,13 @@ public final class AtmosActivity extends Activity {
     private LinearLayout spatialCard;
     private MonetSwitch spatialSwitch;
     private MiSoundAudition audition;
-    private TextView modeDescription, toneValue, eqHint, amountValue;
-    private RadioGroup profiles;
-    private final RadioButton[] modeButtons = new RadioButton[5];
-    private final SeekBar[] bands = new SeekBar[5];
-    private final TextView[] bandValues = new TextView[5];
+    private TextView toneValue, amountValue;
     private SeekBar amount;
     private Button reset;
-    private LinearLayout toneRow, dolbyColumns;
+    private LinearLayout sceneRow, toneRow, tuningRow, tuningCard;
+    private android.app.Dialog tuningPage, profilePage;
+    private int shownProfile = -1;
+    private AlertDialog resetPrompt;
     private ShengToneControls systemTone;
     private boolean updating, dragging, dark;
     private int accent, onAccent, surface, background, secondary, primary, outline, tonal, onTonal;
@@ -107,17 +101,6 @@ public final class AtmosActivity extends Activity {
         fills.addState(new int[]{},shape(tonal));
         button.setBackground(new RippleDrawable(ColorStateList.valueOf((accent&0xffffff)|0x20000000),fills,shape(0xffffffff)));
         button.setPadding(dp(20),dp(8),dp(20),dp(8));
-    }
-    private void profileButton(RadioButton button) {
-        button.setButtonDrawable(null); button.setGravity(Gravity.CENTER_VERTICAL);
-        button.setPaddingRelative(dp(16),dp(8),dp(16),dp(8));
-        button.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},
-                new int[]{android.R.attr.state_checked},new int[]{}},new int[]{disabled(primary),onTonal,primary}));
-        StateListDrawable fills = new StateListDrawable();
-        fills.addState(new int[]{-android.R.attr.state_enabled},shape(surface));
-        fills.addState(new int[]{android.R.attr.state_checked},shape(tonal));
-        fills.addState(new int[]{},shape(surface));
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf((accent&0xffffff)|0x18000000),fills,shape(0xffffffff)));
     }
     void slider(SeekBar bar) {
         LayerDrawable track = new LayerDrawable(new android.graphics.drawable.Drawable[]{
@@ -206,11 +189,6 @@ public final class AtmosActivity extends Activity {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2); params.bottomMargin = dp(16);
         parent.addView(card, params); return card;
     }
-    void heading(LinearLayout parent, int label) {
-        TextView title = text(label, 20, true);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2); params.bottomMargin = dp(12);
-        parent.addView(title, params);
-    }
     @Override public void onCreate(Bundle saved) {
         setTheme(R.style.ShengDolbyTheme);
         super.onCreate(saved);
@@ -244,19 +222,8 @@ public final class AtmosActivity extends Activity {
         LinearLayout content = column();
         outer.addView(content, new LinearLayout.LayoutParams(width > 936 ? dp(888) : -1, -2));
         LinearLayout power = card(content);
-        LinearLayout effectRow = new LinearLayout(this);
-        effectRow.setGravity(Gravity.CENTER_VERTICAL);
-        effectRow.setMinimumHeight(dp(56));
-        effectRow.addView(text(R.string.effect_picker_label, 18, true), new LinearLayout.LayoutParams(0, -2, 1));
-        effectValue = text(R.string.waiting, 16, false);
-        effectRow.addView(effectValue);
-        TextView arrow = text(R.string.effect_picker_next, 22, false);
-        arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        arrow.setPaddingRelative(dp(12), 0, 0, 0);
-        effectRow.addView(arrow);
-        effectRow.setFocusable(true);
-        effectRow.setOnClickListener(v -> showEffects());
-        power.addView(effectRow);
+        effectValue = text(R.string.waiting, 14, false);
+        detailRow(power, text(R.string.effect_picker_label, 17, true), effectValue, this::showEffects);
         drawSelection(MiSoundAudition.UNKNOWN);
         listenStatus = text(R.string.waiting, 14, false);
         listenStatus.setPadding(0, dp(12), 0, 0);
@@ -270,52 +237,61 @@ public final class AtmosActivity extends Activity {
         spatialCard.addView(spatialSwitch);
         spatialCard.addView(spatialStatus);
         sceneCard = card(content);
-        LinearLayout sceneRow = new LinearLayout(this);
-        sceneRow.setGravity(Gravity.CENTER_VERTICAL);
-        sceneRow.setMinimumHeight(dp(56));
-        sceneLabel = text(R.string.sound_mode, 18, true);
-        sceneRow.addView(sceneLabel, new LinearLayout.LayoutParams(0, -2, 1));
-        sceneValue = text(R.string.waiting, 16, false);
-        sceneRow.addView(sceneValue);
-        sceneRow.setFocusable(true);
-        sceneRow.setOnClickListener(v -> {
-            if (checkedEffect == MiSoundAudition.BOSE) showBosePrograms();
+        sceneLabel = text(R.string.sound_mode, 17, true);
+        sceneValue = text(R.string.waiting, 14, false);
+        sceneRow = detailRow(sceneCard, sceneLabel, sceneValue, () -> {
+            if (checkedEffect == MiSoundAudition.DOLBY) showProfiles();
+            else if (checkedEffect == MiSoundAudition.BOSE) showBosePrograms();
             else if (checkedEffect == MiSoundAudition.VIPER) showCurePresets();
             else if (checkedEffect == MiSoundAudition.XIAOMI) showSceneChoices();
         });
-        sceneCard.addView(sceneRow);
-        sceneCard.setVisibility(View.GONE);
         createToneControls(content);
-        LinearLayout columns = new LinearLayout(this);
-        dolbyColumns = columns;
-        boolean wide = width >= 840;
-        columns.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL); content.addView(columns);
-        LinearLayout left = column(), right = column();
-        LinearLayout.LayoutParams leftParams = new LinearLayout.LayoutParams(wide ? 0 : -1, -2, wide ? 0.9f : 0);
-        leftParams.rightMargin = wide ? dp(16) : 0;
-        columns.addView(left, leftParams);
-        columns.addView(right, new LinearLayout.LayoutParams(wide ? 0 : -1, -2, wide ? 1.1f : 0));
-        LinearLayout modeCard = card(left); heading(modeCard, R.string.sound_mode);
-        profiles = new RadioGroup(this); modeCard.addView(profiles);
-        for (int i = 0; i < modes.length; i++) {
-            RadioButton button = new RadioButton(this); button.setId(View.generateViewId());
-            profileButton(button);
-            button.setText(modeLabels[i]); button.setTextSize(17); button.setMinHeight(dp(48));
-            modeButtons[i] = button; RadioGroup.LayoutParams optionParams=new RadioGroup.LayoutParams(-1,dp(56));
-            optionParams.bottomMargin=dp(6); profiles.addView(button, optionParams);
-            final int mode = modes[i];
-            button.setOnCheckedChangeListener((unused, checked) -> { if (checked && !updating) controller.setProfile(mode); });
-        }
-        modeDescription = text(R.string.dynamic_description, 14, false); modeDescription.setPadding(0, dp(8), 0, 0);
-        modeCard.addView(modeDescription);
-        LinearLayout tuning = card(left); heading(tuning, R.string.sound_tuning);
-        toneRow = new LinearLayout(this); toneRow.setGravity(Gravity.CENTER_VERTICAL); toneRow.setMinimumHeight(dp(56));
-        toneRow.addView(text(R.string.dolby_tone, 17, true), new LinearLayout.LayoutParams(0, -2, 1));
-        toneValue = text(R.string.detailed, 16, false); toneValue.setTextColor(accent); toneRow.addView(toneValue);
-        toneRow.setContentDescription(getString(R.string.dolby_tone)); toneRow.setClickable(true); toneRow.setFocusable(true);
-        TypedValue selectable = new TypedValue(); getTheme().resolveAttribute(android.R.attr.selectableItemBackground, selectable, true);
-        toneRow.setForeground(getDrawable(selectable.resourceId)); tuning.addView(toneRow);
-        toneRow.setOnClickListener(view -> showToneDialog());
+        tuningCard = card(content);
+        tuningRow = detailRow(tuningCard, text(R.string.sound_tuning, 17, true), null, this::showTuning);
+        setContentView(root); update();
+    }
+
+    LinearLayout detailRow(LinearLayout parent, TextView title, TextView value, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(68));
+        LinearLayout labels = column();
+        labels.addView(title);
+        if (value != null) labels.addView(value);
+        row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView arrow = text(R.string.effect_picker_next, 24, false);
+        arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(arrow);
+        TypedValue ripple = new TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true);
+        row.setForeground(getDrawable(ripple.resourceId));
+        row.setFocusable(true);
+        row.setOnClickListener(v -> action.run());
+        parent.addView(row);
+        return row;
+    }
+
+    static int profileIndex(int id) {
+        for (int i = 0; i < modes.length; i++) if (modes[i] == id) return i;
+        return -1;
+    }
+
+    private void showProfiles() {
+        shownProfile = controller.getState().profile;
+        String[] labels = new String[modeLabels.length];
+        for (int i = 0; i < labels.length; i++) labels[i] = getString(modeLabels[i]);
+        openChoices(R.string.sound_mode, labels, profileIndex(shownProfile), null,
+                i -> controller.setProfile(modes[i]));
+        profilePage = selectionPage;
+    }
+
+    private void showTuning() {
+        android.app.Dialog sheet = new android.app.Dialog(this, R.style.ShengDolbyTheme);
+        tuningPage = sheet;
+        LinearLayout tuning = pageContent(sheet, R.string.sound_tuning);
+        tuning.setPadding(dp(20), dp(12), dp(20), dp(20));
+        toneValue = text(R.string.detailed, 14, false);
+        toneRow = detailRow(tuning, text(R.string.dolby_tone, 17, true), toneValue, this::showToneDialog);
         dialog = new MonetSwitch(this,false,accent,onAccent,surface,outline,colors(primary)); dialog.setText(R.string.dialog_enhancement);
         dialog.setMinHeight(dp(56)); tuning.addView(dialog, new LinearLayout.LayoutParams(-1, -2));
         dialog.setOnCheckedChangeListener((button, enabled) -> { if (!updating) controller.setParameter(StockDms.DIALOG, enabled ? 1 : 0); });
@@ -330,40 +306,23 @@ public final class AtmosActivity extends Activity {
             public void onStartTrackingTouch(SeekBar bar) { dragging = true; }
             public void onStopTrackingTouch(SeekBar bar) { dragging = false; controller.setParameter(StockDms.DIALOG_AMOUNT, bar.getProgress()); }
         });
-        LinearLayout eq = card(right); heading(eq, R.string.equalizer);
-        eqHint = text(R.string.eq_hint, 14, false); eq.addView(eqHint);
-        int[] names = {R.string.bass, R.string.low_mid, R.string.mid, R.string.high_mid, R.string.treble};
-        for (int i = 0; i < 5; i++) {
-            LinearLayout row = new LinearLayout(this); row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(0, dp(12), 0, 0);
-            row.addView(text(names[i], 16, true), new LinearLayout.LayoutParams(0, -2, 1));
-            bandValues[i] = text(R.string.zero_db, 14, false); row.addView(bandValues[i]); eq.addView(row);
-            bands[i] = new SeekBar(this); slider(bands[i]); bands[i].setMax(12); bands[i].setProgress(6);
-            bands[i].setContentDescription(getString(names[i])); eq.addView(bands[i], new LinearLayout.LayoutParams(-1, dp(48)));
-            final int band = i;
-            bands[i].setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                public void onProgressChanged(SeekBar bar, int progress, boolean user) {
-                    bandValues[band].setText(String.format(Locale.getDefault(), "%+d dB", progress - 6));
-                    if (user && !updating) {
-                        int[] values = controller.getState().gains.clone();
-                        for (int n = band * 4; n < band * 4 + 4; n++) values[n] = (progress - 6) * 64;
-                        controller.setParameter(StockDms.GAINS, values);
-                    }
-                }
-                public void onStartTrackingTouch(SeekBar bar) { dragging = true; }
-                public void onStopTrackingTouch(SeekBar bar) {
-                    int[] values = controller.getState().gains.clone();
-                    for (int n = band * 4; n < band * 4 + 4; n++) values[n] = (bar.getProgress() - 6) * 64;
-                    dragging = false; controller.setParameter(StockDms.GAINS, values);
-                }
-            });
-        }
         reset = new Button(this); reset.setText(R.string.reset_profile); reset.setAllCaps(false);
         roundedButton(reset);
-        eq.addView(reset, new LinearLayout.LayoutParams(-1, dp(52)));
-        reset.setOnClickListener(view -> new AlertDialog.Builder(this).setTitle(R.string.reset_profile)
+        tuning.addView(reset, new LinearLayout.LayoutParams(-1, dp(52)));
+        reset.setOnClickListener(view -> resetPrompt = new AlertDialog.Builder(this).setTitle(R.string.reset_profile)
                 .setMessage(R.string.reset_description).setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.reset, (popup, which) -> controller.resetProfile()).show());
-        setContentView(root); update();
+        sheet.setOnDismissListener(d -> {
+            if (tuningPage == sheet) {
+                tuningPage = null;
+                dragging = false;
+                if (resetPrompt != null) resetPrompt.dismiss();
+                resetPrompt = null;
+            }
+        });
+        update();
+        if (tuningRow.isEnabled()) showPage(sheet);
+        else tuningPage = null;
     }
     private void createToneControls(LinearLayout content) {
         LinearLayout eqCard = card(content);
@@ -372,7 +331,7 @@ public final class AtmosActivity extends Activity {
 
     private ShengTone.State currentTone() {
         AtmosApplication.State state = controller.getState();
-        if (!state.ready || state.selectedEffect != checkedEffect || checkedEffect <= MiSoundAudition.OFF
+        if (!state.ready || state.failed || state.selectedEffect != checkedEffect || checkedEffect <= MiSoundAudition.OFF
                 || checkedEffect >= EFFECT_TITLES.length) return null;
         return state.tone;
     }
@@ -423,24 +382,33 @@ public final class AtmosActivity extends Activity {
             sceneValue.setText(showScene ? SCENE_LABELS[scene] : BOSE_PROGRAMS[boseProgram]);
         }
         boolean dolbySelected = checkedEffect == MiSoundAudition.DOLBY;
-        dolbyColumns.setVisibility(dolbySelected ? View.VISIBLE : View.GONE);
-        systemTone.bind(currentTone());
-        boolean controls = checkedEffect == MiSoundAudition.DOLBY && state.ready && state.active;
-        for (int i = 0; i < modes.length; i++) {
-            modeButtons[i].setEnabled(controls); modeButtons[i].setChecked(state.profile == modes[i]);
-            if (state.profile == modes[i]) modeDescription.setText(modeDescriptions[i]);
+        boolean controls = dolbySelected && state.selectedEffect == checkedEffect && state.active
+                && state.ready && !state.failed;
+        if (dolbySelected) {
+            int index = profileIndex(state.profile);
+            sceneCard.setVisibility(View.VISIBLE);
+            sceneLabel.setText(R.string.sound_mode);
+            sceneValue.setText(controls && index >= 0 ? modeLabels[index] : R.string.waiting);
+        }
+        sceneRow.setEnabled(!dolbySelected || controls);
+        if (profilePage != null && (!controls || state.profile != shownProfile)) profilePage.dismiss();
+        tuningCard.setVisibility(dolbySelected ? View.VISIBLE : View.GONE);
+        tuningRow.setEnabled(controls);
+        systemTone.bind(currentTone(), dolbySelected);
+        if (!controls && tuningPage != null) {
+            if (selectionPage != null) selectionPage.dismiss();
+            tuningPage.dismiss();
+        }
+        if (tuningPage == null || !controls) {
+            updating = false;
+            return;
         }
         String[] labels = getResources().getStringArray(R.array.tone_labels);
         toneValue.setText(labels[Math.max(0, Math.min(3, state.ieq))]); toneRow.setEnabled(controls);
         dialog.setChecked(state.dialog); dialog.setEnabled(controls);
-        amount.setProgress(state.dialogAmount); amount.setEnabled(controls && state.dialog);
-        boolean custom = state.profile == 3;
-        eqHint.setText(custom ? R.string.eq_description : R.string.eq_hint);
-        for (int i = 0; i < bands.length; i++) {
-            int total = 0; for (int n = i * 4; n < i * 4 + 4; n++) total += state.gains[n];
-            bands[i].setProgress(Math.max(0, Math.min(12, Math.round(total / 256f) + 6)));
-            bands[i].setEnabled(controls && custom);
-        }
+        amount.setProgress(state.dialogAmount);
+        amountValue.setText(getString(R.string.strength_percent, Math.round(state.dialogAmount * 100f / 16)));
+        amount.setEnabled(controls && state.dialog);
         reset.setEnabled(controls); updating = false;
     }
     private void drawSelection(int selected) {
@@ -491,27 +459,7 @@ public final class AtmosActivity extends Activity {
             java.util.function.IntConsumer onChoice) {
         android.app.Dialog sheet = new android.app.Dialog(this, R.style.ShengDolbyTheme);
         selectionPage = sheet;
-        LinearLayout page = column();
-        page.setBackgroundColor(background);
-        page.setOnApplyWindowInsetsListener((v, insets) -> {
-            android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom); return insets;
-        });
-        Toolbar header = new Toolbar(this);
-        header.setTitle(title);
-        header.setNavigationIcon(R.drawable.ic_arrow_back);
-        header.setNavigationContentDescription(R.string.back);
-        header.setNavigationOnClickListener(v -> sheet.dismiss());
-        page.addView(header, new LinearLayout.LayoutParams(-1, dp(64)));
-        ScrollView scroll = new ScrollView(this);
-        page.addView(scroll);
-        LinearLayout center = column();
-        center.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        center.setPadding(dp(20), dp(12), dp(20), dp(12));
-        scroll.addView(center);
-        LinearLayout list = column();
-        list.setBackground(shape(surface));
-        center.addView(list, new LinearLayout.LayoutParams(Math.min(dp(720), getResources().getDisplayMetrics().widthPixels - dp(48)), -2));
+        LinearLayout list = pageContent(sheet, title);
         for (int i = 0; i < labels.length; i++) {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -535,13 +483,43 @@ public final class AtmosActivity extends Activity {
             }
             list.addView(row);
         }
-        sheet.setContentView(page);
         sheet.setOnDismissListener(d -> {
             if (selectionPage == sheet) selectionPage = null;
             if (curePresets == sheet) curePresets = null;
             if (bosePrograms == sheet) bosePrograms = null;
+            if (profilePage == sheet) profilePage = null;
             if (effectPicker == sheet) effectPicker = null;
         });
+        showPage(sheet);
+    }
+
+    private LinearLayout pageContent(android.app.Dialog sheet, int title) {
+        LinearLayout page = column();
+        page.setBackgroundColor(background);
+        page.setOnApplyWindowInsetsListener((v, insets) -> {
+            android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom); return insets;
+        });
+        Toolbar header = new Toolbar(this);
+        header.setTitle(title);
+        header.setNavigationIcon(R.drawable.ic_arrow_back);
+        header.setNavigationContentDescription(R.string.back);
+        header.setNavigationOnClickListener(v -> sheet.dismiss());
+        page.addView(header, new LinearLayout.LayoutParams(-1, dp(64)));
+        ScrollView scroll = new ScrollView(this);
+        page.addView(scroll);
+        LinearLayout center = column();
+        center.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        center.setPadding(dp(20), dp(12), dp(20), dp(12));
+        scroll.addView(center);
+        LinearLayout list = column();
+        list.setBackground(shape(surface));
+        center.addView(list, new LinearLayout.LayoutParams(Math.min(dp(720), getResources().getDisplayMetrics().widthPixels - dp(48)), -2));
+        sheet.setContentView(page);
+        return list;
+    }
+
+    private void showPage(android.app.Dialog sheet) {
         sheet.getWindow().setWindowAnimations(R.style.ShengPickerMotion);
         sheet.show();
         sheet.getWindow().setDecorFitsSystemWindows(false);
@@ -553,7 +531,7 @@ public final class AtmosActivity extends Activity {
         audition = new MiSoundAudition(this, controller, (selected, message) -> {
             if (selected != checkedEffect) { drawSelection(selected); update(); }
             else {
-                systemTone.bind(currentTone());
+                systemTone.bind(currentTone(), checkedEffect == MiSoundAudition.DOLBY);
             }
             listenStatus.setVisibility(selected == MiSoundAudition.UNKNOWN || selected == MiSoundAudition.HISTEN
                     || controller.getState().cure != null || controller.getState().failed ? View.VISIBLE : View.GONE);
@@ -565,10 +543,11 @@ public final class AtmosActivity extends Activity {
 
     @Override public void onPause() {
         if (selectionPage != null) selectionPage.dismiss();
+        if (tuningPage != null) tuningPage.dismiss();
         audition.dismiss();
         audition = null;
         drawSelection(MiSoundAudition.UNKNOWN);
-        systemTone.bind(null);
+        systemTone.bind(null, false);
         handler.removeCallbacks(refresh);
         super.onPause();
     }

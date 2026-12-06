@@ -26,7 +26,8 @@ final class ShengToneControls {
     private final AtmosApplication app;
     private final Supplier<ShengTone.State> current;
     private final LinearLayout card, row;
-    private final TextView currentStyle;
+    private final TextView title, currentStyle;
+    private boolean dolby;
     private ShengTone.State bound;
     private FrameLayout overlay;
     private FrameLayout pageBody;
@@ -52,32 +53,11 @@ final class ShengToneControls {
         this.card = card;
         this.app = app;
         this.current = current;
-        row = new LinearLayout(activity);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setMinimumHeight(activity.dp(68));
-        row.setPadding(activity.dp(4), activity.dp(4), activity.dp(4), activity.dp(4));
-        TextView title = activity.text(R.string.system_eq_style, 17, true);
-        LinearLayout textColumn = new LinearLayout(activity);
-        textColumn.setOrientation(LinearLayout.VERTICAL);
-        textColumn.setGravity(Gravity.CENTER_VERTICAL);
-        textColumn.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        title = activity.text(R.string.system_eq_style, 17, true);
         currentStyle = activity.text(R.string.custom, 14, false);
-        textColumn.addView(currentStyle, new LinearLayout.LayoutParams(-1, -2));
-        row.addView(textColumn, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView mark = activity.text("›", 28, false);
-        mark.setGravity(Gravity.CENTER);
-        row.addView(mark, new LinearLayout.LayoutParams(activity.dp(36), activity.dp(48)));
-        row.setContentDescription(activity.getString(R.string.system_eq_style) + ", "
-                + activity.getString(R.string.system_eq_current_style, activity.getString(R.string.custom)));
-        row.setClickable(true);
-        row.setFocusable(true);
-        row.setForeground(selectable());
-        row.setOnClickListener(view -> {
+        row = activity.detailRow(card, title, currentStyle, () -> {
             if (editable()) showPage(PAGE_STYLES);
-            else closePage();
         });
-        card.addView(row, new LinearLayout.LayoutParams(-1, -2));
         card.setVisibility(View.GONE);
     }
 
@@ -88,15 +68,21 @@ final class ShengToneControls {
     }
 
     private boolean editable() {
-        return bound != null && bound == current.get();
+        ShengTone.State latest = current.get();
+        return bound != null && latest != null && bound.attachment == latest.attachment;
     }
 
-    void bind(ShengTone.State state) {
-        if (bound == state) return;
+    void bind(ShengTone.State state, boolean forDolby) {
+        if (bound == state && dolby == forDolby) return;
+        if (dolby != forDolby || (bound != null && state != null && bound.attachment != state.attachment)) closePage();
+        dolby = forDolby;
+        title.setText(dolby ? R.string.equalizer : R.string.system_eq_style);
         ShengTone.State previous = bound;
         bound = state;
-        card.setVisibility(state == null ? View.GONE : View.VISIBLE);
+        card.setVisibility(state != null || dolby ? View.VISIBLE : View.GONE);
+        row.setEnabled(state != null);
         if (state == null) {
+            currentStyle.setText(R.string.eq_route_unavailable);
             closePage();
             tracking = null;
             return;
@@ -105,7 +91,6 @@ final class ShengToneControls {
                 : state.preset >= 0 && state.preset < state.presets.length
                         ? presetName(state.presets[state.preset]) : activity.getString(R.string.custom);
         currentStyle.setText(label);
-        row.setContentDescription(activity.getString(R.string.system_eq_style) + ", " + label);
         if (closing) return;
         if (page == PAGE_STYLES && (previous == null || previous.preset != state.preset
                 || !Arrays.equals(previous.presets, state.presets))) renderStyles();
@@ -228,7 +213,7 @@ final class ShengToneControls {
 
     private void renderStyles() {
         if (!editable() || pageBody == null) return;
-        pageTitle.setText(R.string.system_eq_style);
+        pageTitle.setText(title.getText());
         pageBody.removeAllViews();
         ScrollView scroll = new ScrollView(activity);
         scroll.setFillViewport(true);
@@ -338,6 +323,7 @@ final class ShengToneControls {
     // Give the sheng speaker EQ more travel in gain around flat, where small edits start.
     // The label always shows the actual level. Invert the mapping on readback.
     private int scaleGain(int value, ShengTone.State state, boolean inverse) {
+        if (dolby) return inverse ? value : state.dolbyBandLevel(value);
         if (app.getState().selectedEffect != MiSoundAudition.XIAOMI || value == 0) return value;
         int limit = value < 0 ? -state.minLevel : state.maxLevel;
         if (limit <= 0) return 0;
@@ -360,6 +346,7 @@ final class ShengToneControls {
         SeekBar bar = sliders[index] = new SeekBar(activity);
         activity.slider(bar);
         bar.setMax(state.maxLevel - state.minLevel);
+        if (dolby) bar.setKeyProgressIncrement(100);
         bar.setContentDescription(frequency.getText());
         LinearLayout.LayoutParams sliderParams = new LinearLayout.LayoutParams(-1, activity.dp(52));
         content.addView(bar, sliderParams);

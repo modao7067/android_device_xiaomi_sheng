@@ -43,7 +43,7 @@
     <string name="zero_db">0 dB</string>
     <string name="reset_profile">還原此模式的預設值</string>
     <string name="reset">還原</string>
-    <string name="reset_description">要將此模式的音色、人聲增強與等化器還原為預設值嗎？</string>
+    <string name="reset_description">將目前的杜比聲音模式回復為原廠設定？</string>
     <string name="apply_failed">無法套用，請重新調整此選項。</string>
     <string-array name="tone_labels">
         <item>關閉</item>

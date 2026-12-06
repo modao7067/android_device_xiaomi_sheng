@@ -43,7 +43,7 @@
     <string name="zero_db">0 dB</string>
     <string name="reset_profile">Restore this mode</string>
     <string name="reset">Restore</string>
-    <string name="reset_description">Restore the original tone, dialogue and equalizer settings for this sound mode?</string>
+    <string name="reset_description">Restore the factory settings for this Dolby sound mode?</string>
     <string name="apply_failed">Unable to apply. Try changing this option again.</string>
     <string-array name="tone_labels">
         <item>Off</item>

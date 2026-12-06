@@ -199,6 +199,7 @@ public final class AtmosApplication extends ContextWrapper {
     getSystemService(AudioManager.class).registerAudioPlaybackCallback(
         new AudioManager.AudioPlaybackCallback() {
           @Override public void onPlaybackConfigChanged(java.util.List<AudioPlaybackConfiguration> configs) {
+            refreshDolbyTone();
             spatial.refresh();
             if (desiredEffect == EFFECT_VIPER && state.cure != null
                 && cureMessage(state.cure, configs) != state.cureMessage) {
@@ -246,6 +247,7 @@ public final class AtmosApplication extends ContextWrapper {
               }
               if (isRouted(desiredEffect) || desiredEffect == EFFECT_BOSE) applyEffect();
               else availableImplementation(desiredEffect);
+              refreshDolbyTone();
             });
         monitoringRoute = true;
       } catch (RuntimeException error) {
@@ -430,13 +432,33 @@ public final class AtmosApplication extends ContextWrapper {
     return state;
   }
 
+  // Session zero controls the speaker mix. For other outputs bind directly to the playing
+  // media session. A policy route alone cannot establish which player the EQ would process.
+  private void refreshDolbyTone() {
+    if (desiredEffect != EFFECT_DOLBY || state.selectedEffect != EFFECT_DOLBY || !state.ready
+        || state.failed || workerGeneration != requestGeneration) return;
+    try {
+      AudioManager audio = getSystemService(AudioManager.class);
+      var devices = audio.getAudioDevicesForAttributes(MEDIA);
+      if (monitoringRoute && devices.size() == 1) {
+        AudioDeviceInfo output = devices.get(0);
+        int session = DolbyEqRoute.session(output, audio.getActivePlaybackConfigurations());
+        shengTone.activate(EFFECT_DOLBY, output.getId(), session);
+        return;
+      }
+    } catch (RuntimeException | LinkageError error) {
+      Log.w("ShengDolby", "Unable to confirm EQ playback route", error);
+    }
+    shengTone.release();
+  }
+
   public void setTonePreset(int preset) {
     final long generation = requestGeneration;
     State source = state;
     if (source.tone != null)
       worker.post(
           () -> {
-            if (toneAllowed(generation, source.selectedEffect)) shengTone.setPreset(preset);
+            if (toneAllowed(generation, source)) shengTone.setPreset(preset);
           });
   }
 
@@ -447,7 +469,7 @@ public final class AtmosApplication extends ContextWrapper {
     AtomicLong sequence = parameterVersions.computeIfAbsent("toneBand." + band, k -> new AtomicLong());
     long edit = sequence.incrementAndGet();
     worker.post(() -> {
-      if (sequence.get() == edit && toneAllowed(generation, source.selectedEffect)) {
+      if (sequence.get() == edit && toneAllowed(generation, source)) {
         shengTone.setBand(band, level);
       }
     });
@@ -459,17 +481,18 @@ public final class AtmosApplication extends ContextWrapper {
     if (source.tone != null)
       worker.post(
           () -> {
-            if (toneAllowed(generation, source.selectedEffect)) shengTone.reset();
+            if (toneAllowed(generation, source)) shengTone.reset();
           });
   }
 
-  private boolean toneAllowed(long generation, int selected) {
+  private boolean toneAllowed(long generation, State source) {
+    if (source.selectedEffect == EFFECT_DOLBY) refreshDolbyTone();
     return generation == requestGeneration
         && workerGeneration == generation
         && state.ready
-        && selected == desiredEffect
-        && selected == state.selectedEffect
-        && state.tone != null;
+        && source.selectedEffect == desiredEffect
+        && source.selectedEffect == state.selectedEffect
+        && state.tone != null && source.tone.attachment == state.tone.attachment;
   }
 
   private void onToneStateChanged() {
@@ -755,7 +778,11 @@ public final class AtmosApplication extends ContextWrapper {
     }
     syncSpatial();
     // The selection is already verified and committed before optional EQ setup.
-    if (workerGeneration == requestGeneration) shengTone.activate(mode);
+    if (workerGeneration == requestGeneration) {
+      if (mode == EFFECT_DOLBY && failed) shengTone.release();
+      else if (mode == EFFECT_DOLBY) refreshDolbyTone();
+      else shengTone.activate(mode, 0, 0);
+    }
   }
 
   private static boolean validScene(int value) {

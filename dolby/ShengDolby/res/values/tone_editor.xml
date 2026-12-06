@@ -7,4 +7,5 @@
     <string name="tone_editor_choose_style">Choose sound style</string>
     <string name="tone_editor_edit_custom">Edit custom equalizer</string>
     <string name="tone_editor_selected">Selected</string>
+    <string name="eq_route_unavailable">Equalizer unavailable for the current output.</string>
 </resources>

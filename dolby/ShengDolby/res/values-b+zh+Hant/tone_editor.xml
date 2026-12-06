@@ -7,4 +7,5 @@
     <string name="tone_editor_choose_style">選擇聲音風格</string>
     <string name="tone_editor_edit_custom">編輯自訂等化器</string>
     <string name="tone_editor_selected">已選取</string>
+    <string name="eq_route_unavailable">目前輸出暫時無法調整等化器</string>
 </resources>
