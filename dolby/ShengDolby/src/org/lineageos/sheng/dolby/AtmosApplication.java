@@ -317,6 +317,10 @@ public final class AtmosApplication extends ContextWrapper {
           || port != bosePort(mediaOutputType()) || port < 0) return;
       desiredBoseProgram = program;
       applyEffect();
+      // finishSelection publishes the program only after DMS confirms the switch.
+      // A failed click must not be replayed by the periodic audio-service check.
+      if (desiredBosePort == port && verifiedBosePort == port)
+        desiredBoseProgram = verifiedBoseProgram;
     });
   }
   int oRealityRouteHint() { return oRealityRouteHint; }
