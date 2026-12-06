@@ -1,0 +1,117 @@
+{
+  "inputs": {
+    "sheng/pil/adsp.b42": "0668320a7625774bc98971848eb2b6a93fd4b1f749287bb91be71f31ffe8872e",
+    "sheng/pil/adsp.b43": "b344ce90aad6f03a7c2684f0c9c361d596cec79dba6a5cccf717bde448945261",
+    "sheng/pil/adsp.b50": "b323dd7b449661b84574b333e816df4a07dfee35d590a627e555f24c6fd6a683",
+    "sheng/odm/etc/audio/misound_res_spk4ch.bin": "1808aef2cba2f99b90df8b8c793831ef48061a71c87a12bd5324bab1df87b522",
+    "sheng/odm/etc/audio/misound_res_spk.bin": "2e38e26259bd37c6f1cd0e2401bfddd5fc0cb3667ea914e3df65b39efcb3efba"
+  },
+  "forte": {
+    "sha256": "d9c2b9bf1281337bebfcaf498b2a9d12bd583f548a86bdf006cf5f8683bde6e4",
+    "graph": "0xb0000008",
+    "tag": "0xc0001018",
+    "key": "0xfc000000",
+    "mid": "0x1000a100",
+    "miid": "0x43b1",
+    "pid": "0x1000a127",
+    "keyless_default": 0,
+    "rows": [
+      {
+        "selector": 0,
+        "bytes": 4,
+        "value": 0,
+        "pool_offset": "0x5a8bc"
+      },
+      {
+        "selector": 1,
+        "bytes": 4,
+        "value": 1,
+        "pool_offset": "0x5a89c"
+      }
+    ]
+  },
+  "stages": {
+    "boot": {
+      "status": 0,
+      "mode": 0,
+      "actual_len": 0,
+      "data_opens": 0,
+      "odm_opens": 0,
+      "data_reads": 0,
+      "odm_reads": 0,
+      "wrapper_error": 4294967295
+    },
+    "base": {
+      "status": 0,
+      "mode": 2,
+      "actual_len": 0,
+      "data_opens": 1,
+      "odm_opens": 1,
+      "data_reads": 0,
+      "odm_reads": 1,
+      "wrapper_error": 0
+    },
+    "appeared": {
+      "status": 0,
+      "mode": 2,
+      "actual_len": 0,
+      "data_opens": 1,
+      "odm_opens": 1,
+      "data_reads": 0,
+      "odm_reads": 1,
+      "wrapper_error": 0
+    },
+    "set_zero": {
+      "status": 0,
+      "mode": 2,
+      "actual_len": 0,
+      "data_opens": 1,
+      "odm_opens": 1,
+      "data_reads": 0,
+      "odm_reads": 1,
+      "wrapper_error": 0
+    },
+    "pending": {
+      "status": 0,
+      "mode": 10,
+      "actual_len": 0,
+      "data_opens": 1,
+      "odm_opens": 1,
+      "data_reads": 0,
+      "odm_reads": 1,
+      "wrapper_error": 0
+    },
+    "override": {
+      "status": 0,
+      "mode": 1,
+      "actual_len": 0,
+      "data_opens": 3,
+      "odm_opens": 1,
+      "data_reads": 1,
+      "odm_reads": 1,
+      "wrapper_error": 0
+    },
+    "missing_pending": {
+      "status": 0,
+      "mode": 10,
+      "actual_len": 0,
+      "data_opens": 3,
+      "odm_opens": 1,
+      "data_reads": 1,
+      "odm_reads": 1,
+      "wrapper_error": 0
+    },
+    "fallback": {
+      "status": 0,
+      "mode": 2,
+      "actual_len": 0,
+      "data_opens": 4,
+      "odm_opens": 1,
+      "data_reads": 1,
+      "odm_reads": 1,
+      "wrapper_error": 0
+    }
+  },
+  "stdout_hex": "00000000000000000000000000000000000000000000000000000000ffffffff000000000200000000000000010000000100000000000000010000000000000000000000020000000000000001000000010000000000000001000000000000000000000002000000000000000100000001000000000000000100000000000000000000000a0000000000000001000000010000000000000001000000000000000000000001000000000000000300000001000000010000000100000000000000000000000a0000000000000003000000010000000100000001000000000000000000000002000000000000000400000001000000010000000100000000000000",
+  "stdout_sha256": "e5643739821a8f4da35cfe9dd6e674e8fbcf963355e1a76788d2989076c0af8b"
+}

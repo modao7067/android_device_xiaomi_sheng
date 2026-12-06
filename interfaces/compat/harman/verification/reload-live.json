@@ -1,0 +1,92 @@
+{
+  "evidence_root": "/root/sheng-pixelos/diagnostics/harman-live-reload.CYhT0l",
+  "playback": [
+    {
+      "time": "12-07 03:38:54.280",
+      "track": {
+        "io": 21,
+        "session": 18833,
+        "port": 51,
+        "uid": 10209,
+        "track_mask": "0x3",
+        "rate": 48000
+      },
+      "af_id": 67,
+      "pid": 23972,
+      "server_frames": 347520
+    },
+    {
+      "time": "12-07 03:38:55.900",
+      "track": {
+        "io": 21,
+        "session": 18833,
+        "port": 51,
+        "uid": 10209,
+        "track_mask": "0x3",
+        "rate": 48000
+      },
+      "af_id": 67,
+      "pid": 23972,
+      "server_frames": 424320
+    }
+  ],
+  "agm_session": 125,
+  "speaker_aif": 31,
+  "media_volume": [
+    1,
+    25
+  ],
+  "queries": [
+    {
+      "pid": "0x1000a101",
+      "exit_status": 2,
+      "value": null
+    },
+    {
+      "pid": "0x1000a127",
+      "exit_status": 2,
+      "value": null
+    },
+    {
+      "pid": "0x1000a109",
+      "exit_status": 2,
+      "value": null
+    },
+    {
+      "pid": "0x1000a127",
+      "exit_status": 2,
+      "value": null
+    }
+  ],
+  "active_resource": null,
+  "restored": {
+    "player": "stopped",
+    "route": "REDMI Buds 8 Pro",
+    "effect": "Huawei Histen",
+    "bluetooth_volume": 9,
+    "speaker_volume": 1,
+    "wakefulness": "Dozing"
+  },
+  "sha256": {
+    "take3/001-initial.txt": "f0dfebd090aba2587b212debc60473a889de033ba934a2cab0e6864c1715f455",
+    "finish/011-final.txt": "5a4608464e3c920a45a0dfbde25b301473a62a6b55b865770ed1dab9839db34d",
+    "take3/014-speaker-guard.txt": "4ada27f28fa005272b46cf0b1b2598e47c6a89e19101ac3e84f0cfa732b0fbf1",
+    "finish/012-diagnostic-access.txt": "fb4b36fad758101d67bd33a0408248b87fbae32775ed245b880a2ef3cefcb1b1",
+    "take3/024-window-volume.txt": "32f0a47ba2e346d24fdb8f1d41286f042119fb5fbaefafe0940fd8d4f44e5bde",
+    "take3/008-effect-page.txt": "c3531ac51e0720c5e2ab69af46017e415e544cc704a160680209bb097a9e1dda",
+    "finish/009-effect-page.txt": "a20da73a45bacf1d686af4b1622581393f54222c9a6551aeaebaa89bbec2d30b",
+    "take3/021-before-af.txt": "26bdadfebf1a599b3d9d7980e10bc054d4bae0f2210d705f258531407821e6d8",
+    "take3/022-before-ap.txt": "c4037b613707d6198e25930acf67fe7b122d7eb7a30db480d968a39696674d61",
+    "take3/030-after-af.txt": "713fdb0d750ed11ce396170a31a59c7f89f0586fd8f939e3d86a859859f32750",
+    "take3/031-after-ap.txt": "3de0ff40ee49931d7da58bba19bf74cc24a5e034771543eda8a8247b2a2773f6",
+    "take3/023-start-log.txt": "f1da101fe12655f0b1d6254536d871c5b84c0f278079bf6626ce52ff7ac60bfd",
+    "take3/032-end-log.txt": "f1da101fe12655f0b1d6254536d871c5b84c0f278079bf6626ce52ff7ac60bfd",
+    "take3/033-playing.txt": "cd6573445497d61d53175051e5788eec74935594845839b6792bb4a3c1345936",
+    "take3/commands.log": "2e068fdb97f7864ee6dcf85b3d5552c939fe1ba656b1aa2efdaa618ab33f8f29",
+    "take3/026-enable.txt": "18191ddea42eaaf1634a5fce2933bce8a3cfcd2fa7a790c7154ad4e073223942",
+    "take3/027-mode1.txt": "18191ddea42eaaf1634a5fce2933bce8a3cfcd2fa7a790c7154ad4e073223942",
+    "take3/028-scene.txt": "18191ddea42eaaf1634a5fce2933bce8a3cfcd2fa7a790c7154ad4e073223942",
+    "take3/029-mode2.txt": "18191ddea42eaaf1634a5fce2933bce8a3cfcd2fa7a790c7154ad4e073223942",
+    "take3/025-visible-files.txt": "f1a7a706e440a3c1180fc9a96502c852a7586ce452a707b937223b52e3d893c3"
+  }
+}
