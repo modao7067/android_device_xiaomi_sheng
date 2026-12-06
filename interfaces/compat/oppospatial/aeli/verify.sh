@@ -5,6 +5,8 @@ src=$(cd "$(dirname "$0")" && pwd)
 fixture=$(realpath -e "${1:?pass a verified PCM replay directory}")
 domain=
 if [[ -n ${2:-} ]]; then domain=$(realpath -e "$2"); fi
+headphones=
+if [[ -n ${3:-} ]]; then headphones=$(realpath -e "$3"); fi
 top=${ANDROID_BUILD_TOP:-$(realpath "$src/../../../../../../..")}
 prior=${SHENG_BUILD:-$top/out-sheng-pixel-final-20261205-r2}
 cd "$(mktemp -d "$src/out.XXXXXXXX")"
@@ -30,7 +32,7 @@ cxxflags=(-fno-exceptions -fno-rtti -fvisibility=hidden -nostdinc++ -isystem "$c
 "$tool/clang++" "${cxxflags[@]}" -c "$src/dry.cpp" -o dry.o
 fastmath=$prior/soong/.intermediates/system/media/audio_utils/libaudioutils_fastmath/android_vendor_arm64_armv8-2a-dotprod_kryo_static/libaudioutils_fastmath.a
 sha256sum "$fastmath"
-"$tool/clang" "${flags[@]}" -fvisibility=hidden -shared -Wl,-z,nodelete,-soname,"$lib" "${link[@]}" "$src/effect.c" "$src/../pcm_stream.c" "$src/../speaker.c" dry.o "$fastmath" -Wl,--exclude-libs,ALL,--gc-sections -lm -loplus_audiox -lc -o "$lib"
+"$tool/clang" "${flags[@]}" -fvisibility=hidden -shared -Wl,-z,nodelete,-soname,"$lib" "${link[@]}" "$src/effect.c" "$src/../pcm_stream.c" "$src/../speaker.c" "$src/../headphones/headphones.c" dry.o "$fastmath" -Wl,--exclude-libs,ALL,--gc-sections -lm -loplus_audiox -lc -o "$lib"
 "$tool/llvm-nm" -D --defined-only "$lib"
 readelf -d "$lib"
 crt=$prior/soong/.intermediates/bionic/libc/crtbegin_dynamic/android_arm64_armv8-2a-dotprod_kryo/crtbegin_dynamic.o
@@ -87,4 +89,24 @@ PY
         "${runner[@]}" "$domain/probe" 0x3f 2 3 1 -55.157894 "$bank" packed.pcm
         "${runner[@]}" "$PWD/replay" "$PWD/$lib" packed.pcm 3f write 2 1 -55.157894 "$bank"
     done
+fi
+
+# Reference PCM is captured through the unmodified c17 Bluetooth AIDL effect.
+if [[ -n $headphones ]]; then
+    echo "f1ae7c1a6130cbf05edfb1bf6d7301dc936b295a1d454f06deeb755c9054e8ba  $headphones/results.json" | sha256sum -c -
+    python3 -B - "$headphones" > bluetooth-cases.tsv <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+folder = Path(sys.argv[1])
+for row in json.loads((folder/'results.json').read_text())['rows']:
+    device, mask = int(row['route'], 16), int(row['mask'], 16)
+    cap = row['cap']
+    pcm = folder / f'{device}-{mask}-{cap}.pcm'
+    assert hashlib.sha256(pcm.read_bytes()).hexdigest() == row['sha256']
+    print(pcm, format(mask, 'x'), device, cap, sep='\t')
+PY
+    while IFS=$'\t' read -r pcm mask device cap; do
+        qemu-aarch64 -L "$root" -E "LD_LIBRARY_PATH=$libs" "$root/system/bin/linker64" \
+            "$PWD/replay" "$PWD/$lib" "$pcm" "$mask" bt "$device" "$cap"
+    done < bluetooth-cases.tsv
 fi

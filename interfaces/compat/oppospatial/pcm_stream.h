@@ -11,6 +11,9 @@ typedef struct sheng_spatial_pcm_stream sheng_spatial_pcm_stream;
 int sheng_spatial_pcm_stream_open(sheng_spatial_pcm_stream **slot, const char *assets,
         unsigned rate, uint32_t input_mask, uint32_t output_mask, unsigned cap,
         unsigned volume_index, float volume_db, unsigned bank);
+// Opt-in Bluetooth music endpoint, supplied as a native Android output device.
+int sheng_spatial_pcm_headphones_open(sheng_spatial_pcm_stream **slot, const char *assets,
+        uint32_t device, unsigned rate, uint32_t input_mask, uint32_t output_mask, unsigned cap);
 // Input and output are interleaved float PCM. Capacity and length count frames.
 // Supports separate buffers or identical start addresses. Invalid arguments leave
 // state unchanged. A backend error is terminal and may leave a partial output.

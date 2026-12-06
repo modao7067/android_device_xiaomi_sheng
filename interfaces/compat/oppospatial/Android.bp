@@ -3,6 +3,7 @@ cc_library_static {
     device_specific: true,
     compile_multilib: "64",
     srcs: ["speaker.c", "stream.c", "pcm_stream.c"],
+    whole_static_libs: ["libsheng_oppo_spatial_headphones"],
     export_include_dirs: ["."],
     cflags: ["-Wall", "-Wextra", "-Werror"],
     visibility: ["//visibility:private"],

@@ -165,8 +165,9 @@ PRODUCT_PACKAGES += \
 # Stock sheng MiSound and its private VNDK 33 message ABI.
 PRODUCT_PACKAGES += libsheng_misoundfx
 
-# Stationary OPPO speaker spatializer, with the original c17 speaker banks.
+# Stationary OReality playback uses the original c17 speaker and Bluetooth profiles.
 PRODUCT_PACKAGES += libsheng_oppo_spatializer_effect
+PRODUCT_COPY_FILES += $(LOCAL_PATH)/interfaces/compat/oppospatial/headphones/assets/HP_MUSIC_BLUETOOTH.bin:$(TARGET_COPY_OUT_ODM)/etc/spatializer/HP_MUSIC_BLUETOOTH.bin
 PRODUCT_COPY_FILES += $(call find-copy-subdir-files,*.bin,$(LOCAL_PATH)/interfaces/compat/oppospatial/assets,$(TARGET_COPY_OUT_ODM)/etc/spatializer)
 
 # OReality speaker insert and volume-dependent music tuning.

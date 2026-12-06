@@ -29,7 +29,8 @@ crt=$prior/soong/.intermediates/bionic/libc/crtbegin_dynamic/android_arm64_armv8
 "$clang/clang" "${flags[@]}" -c "$src/speaker.c" -o speaker.o
 "$clang/clang" "${flags[@]}" -c "$src/stream.c" -o stream.o
 "$clang/clang" "${flags[@]}" -c "$src/pcm_stream.c" -o pcm_stream.o
-"$clang/llvm-ar" rcs libsheng_oppo_spatial_speaker.a speaker.o stream.o pcm_stream.o
+"$clang/clang" "${flags[@]}" -c "$src/headphones/headphones.c" -o headphones.o
+"$clang/llvm-ar" rcs libsheng_oppo_spatial_speaker.a speaker.o stream.o pcm_stream.o headphones.o
 "$clang/clang" "${flags[@]}" -nostdlib -pie -fuse-ld=lld "$crt" "$src/compare.c" "$src/compare_stream.c" libsheng_oppo_spatial_speaker.a -Lroot/odm/lib64 -Lroot/system/lib64 -lOplusSpatializerAidl -loplus_audiox -lc -o compare
 libs=$out/root/odm/lib64:$out/root/system/lib64:$product/system/lib64:$product/system/lib64/bootstrap:$product/vendor/lib64:$product/system_ext/lib64
 "$clang/clang" "${flags[@]}" -nostdlib -pie -fuse-ld=lld "$crt" "$src/compare_pcm_stream.c" libsheng_oppo_spatial_speaker.a -Lroot/odm/lib64 -Lroot/system/lib64 -lOplusSpatializerAidl -loplus_audiox -lc -o compare_pcm_stream

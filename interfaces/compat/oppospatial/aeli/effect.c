@@ -18,7 +18,7 @@ static const effect_descriptor_t descriptor = {
     .apiVersion = EFFECT_CONTROL_API_VERSION,
     .flags = EFFECT_FLAG_TYPE_INSERT | EFFECT_FLAG_INSERT_FIRST |
              EFFECT_FLAG_DEVICE_IND,
-    .name = "sheng OPPO speaker spatializer",
+    .name = "sheng OPPO spatializer",
     .implementor = "sheng",
 };
 static const uint32_t layouts[] = {
@@ -45,8 +45,13 @@ typedef struct {
   float scratch[SPK_OUTPUT];
 } Instance;
 
-static bool speaker_configured(const Instance *s) {
-  return s->configured && s->device == AUDIO_DEVICE_OUT_SPEAKER;
+static bool headphone_device(uint32_t device) {
+  return device == AUDIO_DEVICE_OUT_BLUETOOTH_A2DP ||
+         device == AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES ||
+         device == AUDIO_DEVICE_OUT_BLE_HEADSET;
+}
+static bool supported_device(uint32_t device) {
+  return device == AUDIO_DEVICE_OUT_SPEAKER || headphone_device(device);
 }
 static int close_stream(Instance *s) {
   s->draining = false;
@@ -66,20 +71,27 @@ static int open_if_ready(Instance *s) {
   unsigned cap = effective_cap(s);
   if (!s->enabled || !s->level || !s->tuned || !known_cap(cap) || s->stream)
     return 0;
-  if (!speaker_configured(s))
+  if (!s->configured || !supported_device(s->device))
     return -ENOTSUP;
   if (s->tuning.cap && s->tuning.cap != s->trackMax)
     return 0;
-  int rc = sheng_spatial_pcm_stream_open(
-      &s->stream, "/odm/etc/spatializer", 48000, s->config.inputCfg.channels,
-      s->config.outputCfg.channels, cap, s->tuning.index, s->tuning.db,
-      s->tuning.bank);
+  const char *assets = "/odm/etc/spatializer";
+  const uint32_t input = s->config.inputCfg.channels;
+  const uint32_t output = s->config.outputCfg.channels;
+  int rc;
+  if (headphone_device(s->device)) {
+    rc = sheng_spatial_pcm_headphones_open(&s->stream, assets, s->device, 48000,
+                                          input, output, cap);
+  } else {
+    rc = sheng_spatial_pcm_stream_open(&s->stream, assets, 48000, input, output,
+                                      cap, s->tuning.index, s->tuning.db, s->tuning.bank);
+  }
   if (!rc)
     s->status.stream_cap = cap;
   return rc > 0 ? -EIO : rc;
 }
 static int enable(Instance *s) {
-  if (!s->configured || (s->device && s->device != AUDIO_DEVICE_OUT_SPEAKER))
+  if (!s->configured || (s->device && !supported_device(s->device)))
     return -ENOTSUP;
   if (!s->enabled) {
     int rc = close_stream(s); // Drop any preceding disable tail.
@@ -265,7 +277,7 @@ static int get_param(Instance *s, uint32_t size, const effect_param_t *p,
   memcpy(&key, p->data, 4);
   const uint8_t levels[] = {2, SPATIALIZATION_LEVEL_NONE,
                             SPATIALIZATION_LEVEL_MULTICHANNEL};
-  const uint8_t modes[] = {1, SPATIALIZATION_MODE_TRANSAURAL}, noTracking = 0;
+  const uint8_t modes[] = {2, SPATIALIZATION_MODE_TRANSAURAL, SPATIALIZATION_MODE_BINAURAL}, noTracking = 0;
   uint32_t masks[1 + sizeof(layouts) / sizeof(*layouts)];
   const void *v = NULL;
   size_t n = 0;
@@ -341,7 +353,7 @@ static int get_param(Instance *s, uint32_t size, const effect_param_t *p,
 }
 _Static_assert(sizeof(struct sheng_spatial_tuning) == 16, "tuning wire size");
 static int set_tuning(Instance *s, const uint8_t *value, size_t size) {
-  if (!speaker_configured(s))
+  if (!s->configured || !supported_device(s->device))
     return -ENOTSUP;
   struct sheng_spatial_tuning t;
   if (size != sizeof(t)) {
@@ -349,6 +361,11 @@ static int set_tuning(Instance *s, const uint8_t *value, size_t size) {
     return -EINVAL;
   }
   memcpy(&t, value, sizeof(t));
+  // Bluetooth music uses its own stationary c17 profile and process controls.
+  if (headphone_device(s->device) && (t.index != 16 || t.db != 0.f || t.bank != 1)) {
+    forget_tuning(s);
+    return -ENOTSUP;
+  }
   // c17 profile index and bank select assets; attenuation is the port gain in
   // dB.
   if ((t.cap && (!known_cap(t.cap) || (s->trackMax && t.cap != s->trackMax))) ||
@@ -390,7 +407,7 @@ static int set_tracks(Instance *s, const uint8_t *values, size_t bytes) {
         maximum = count;
     }
   }
-  if (s->device != AUDIO_DEVICE_NONE && s->device != AUDIO_DEVICE_OUT_SPEAKER)
+  if (s->device != AUDIO_DEVICE_NONE && !supported_device(s->device))
     return -ENOTSUP;
   s->trackMax = maximum;
   unsigned cap = effective_cap(s);
@@ -468,13 +485,15 @@ static int dispatch(Instance *s, uint32_t op, uint32_t size, void *p,
     s->diag.output_device = 0;
     if (!p || size != 4)
       return -EINVAL;
+    uint32_t previous = s->device;
     memcpy(&s->device, p, 4);
     s->diag.output_device = s->device;
-    if (s->device != AUDIO_DEVICE_OUT_SPEAKER) {
+    if ((previous && s->device != previous) || !supported_device(s->device)) {
       s->trackMax = 0;
-      forget_tuning(s);
-      return -ENOTSUP;
+      int rc = forget_tuning(s);
+      if (rc) return rc;
     }
+    if (!supported_device(s->device)) return -ENOTSUP;
     return 0;
   }
   if (op == EFFECT_CMD_RESET) {
@@ -652,7 +671,7 @@ static int release(effect_handle_t h) {
 __attribute__((visibility("default"))) audio_effect_library_t
     AUDIO_EFFECT_LIBRARY_INFO_SYM = {.tag = AUDIO_EFFECT_LIBRARY_TAG,
                                      .version = EFFECT_LIBRARY_API_VERSION_3_0,
-                                     .name = "sheng OPPO speaker spatializer",
+                                     .name = "sheng OPPO spatializer",
                                      .implementor = "sheng",
                                      .create_effect = create,
                                      .release_effect = release,
