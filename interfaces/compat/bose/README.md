@@ -9,3 +9,17 @@ python3 "$SHENG/interfaces/compat/bose/audit_dax.py" myron-310-odm-dax.xml sheng
 ```
 
 `SHENG` 为设备树绝对路径。三份配置的详细、均衡、温暖曲线各 20 个点，均已匹配。K90 Default 使用 IEQ 引用 2、关闭、量 6；对白增强量为 3。sheng 原厂外放节目使用的对白增强量为 4、6、8、9。数值集合仅描述原厂配置。K90 的 classic 分支没有提供 DAX 文件或节目 ID，balance 分支也没有提供 MiSound 外放资源索引。为 classic 指定 Voice 或复制 K90 的端点补偿、峰值及功放校准均缺少依据。
+
+## OS3.0.310.0.WPMCNXM 的选择与节目路由
+
+同版 MiSound 将 `bose_effect_id` 存为界面索引。`bose_effect_select_text[0]` 选 classic，`[1]` 选 balance。两者分别调用 `AudioEffectCenter.setEffectActive("dolby", true)` 和 `setEffectActive("misound", true)`。K90 ODM 注册的 `dap_hw` 和 `misoundfx` 实现 UUID 分别与 sheng 的 `dap` 和 `misoundfx` 对应。
+
+在 Qcom presenter 路径上，选择会更新 `effect_implementer`。系统观察者在 super effect 受支持且控制器就绪时将当前 `super_effect_type` 交给对应引擎。控制器对相同 type 跳过重复更新。`Bass_Boost` 和 `Clear_Voice` 对应 donor helper 值 1 和 2，K90 常规 DAX 的同号节目分别叫 `Bass` 和 `Loudness`。多场景策略启用时，其他 type 在 Dolby 常规策略 helper 中返回 -1，调用方跳过显式设置。另有独立空间化路径。
+
+K90 在 MiSound profile 发生变化时用 Android 效果参数 31 携带值 0、1 或 2。sheng 现有 `libmisoundfx.so` 在 `MiSound_command` 中用 1..27 分派 SET_PARAM，31 走返回 0 的空分支。兼容元数据仅可用于引擎选择，节目 ID 及 K90 的底层参数不能从 UUID 相同推出。
+
+在设备树根运行下列命令，可直接从固定哈希的原厂输入回放两个 profile 分支表、效果注册和 sheng 参数边界。
+
+```sh
+python3 interfaces/compat/bose/audit_selector_route.py /mnt/e/XiaomiPad6SProPort6.18-artifacts/reports/bose-myron310-route-20261206
+```
