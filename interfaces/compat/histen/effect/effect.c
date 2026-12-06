@@ -166,8 +166,12 @@ static int configure_port(buffer_config_t *base, const buffer_config_t *p,
       return -EINVAL;
     base->accessMode = p->accessMode;
   }
-  if (p->mask & EFFECT_CONFIG_BUFFER)
+  if (p->mask & EFFECT_CONFIG_BUFFER) {
+    if (p->buffer.frameCount > PTRDIFF_MAX / (2 * sizeof(float)) ||
+        (uintptr_t)p->buffer.raw % _Alignof(float))
+      return -EINVAL;
     base->buffer = p->buffer;
+  }
   if (!!p->bufferProvider.getBuffer != !!p->bufferProvider.releaseBuffer)
     return -EINVAL;
   base->bufferProvider = p->bufferProvider;
@@ -296,10 +300,10 @@ static int control(Instance *s, uint32_t cmd, uint32_t size, void *data,
   case EFFECT_CMD_SET_CONFIG: {
     effect_config_t next = s->config, req;
     memcpy(&req, data, sizeof(req));
-    if (s->state != IDLE)
-      rc = -EBUSY;
-    if (!rc)
-      rc = configure_port(&next.inputCfg, &req.inputCfg, false);
+    // AudioFlinger may renegotiate this effect after ENABLE. Parse into a
+    // private copy, validate both ports, then atomically publish while holding
+    // the command mutex. A compatible live update leaves renderer/history intact.
+    rc = configure_port(&next.inputCfg, &req.inputCfg, false);
     if (!rc)
       rc = configure_port(&next.outputCfg, &req.outputCfg, true);
     if (!rc)
