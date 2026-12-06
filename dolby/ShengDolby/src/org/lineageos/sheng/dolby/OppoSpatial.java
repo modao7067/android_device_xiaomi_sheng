@@ -42,7 +42,7 @@ final class OppoSpatial {
     private final Spatializer spatializer;
     private final SpatialSpeakerEnrollment enrollment;
     private long nextTuningAttempt;
-    private long attachBy;
+    private String lastObservation;
     volatile int hint = R.string.spatial_route;
 
     volatile String summary = "";
@@ -137,7 +137,7 @@ final class OppoSpatial {
 
     private void release() {
         previous = appliedOutput = null;
-        attachBy = 0;
+        lastObservation = null;
         nextTuningAttempt = 0;
         cleanupHeadphones();
         try { enrollment.release(); }
@@ -154,7 +154,7 @@ final class OppoSpatial {
     }
 
     private void retryCleanup() {
-        if (appliedOutput == null) {
+        if (!selected && appliedOutput == null) {
             // One delayed retry covers asynchronous inventory persistence. Route/playback events
             // and the next selection also reconcile the receipt when there is no output now.
             cleanupHeadphones();
@@ -200,7 +200,9 @@ final class OppoSpatial {
         }
         int status = playbackState();
         if (status == R.string.spatial_format || status == R.string.spatial_wait_play) {
-            release();
+            // AudioPolicy recreates player tracks when it attaches the spatial output.
+            // Keep this selected endpoint enrolled across the temporary playback gap.
+            previous = null;
             return context.getString(status);
         }
         return sampleHeadphones();
@@ -212,13 +214,10 @@ final class OppoSpatial {
         if (!headphones.acquire(endpoint)) return context.getString(R.string.spatial_busy);
         int io = spatializer.isEnabled() ? spatializer.getOutput() : 0;
         if (io <= 0) {
-            long now = SystemClock.elapsedRealtime();
-            if (attachBy == 0) attachBy = now + 5000;
-            if (now >= attachBy) release();
+            // Output assignment is asynchronous. Tearing down membership here restarts A2DP.
             previous = null;
             return context.getString(R.string.spatial_attach);
         }
-        attachBy = 0;
         int device = endpoint.getInternalType();
         var s = readStatus(spatializer, io);
         if (s.device != device || !stillRouted() || spatializer.getOutput() != io) {
@@ -264,6 +263,10 @@ final class OppoSpatial {
             Log.w("ShengDolby", "Spatial output verification", error);
             release();
             message = context.getString(R.string.spatial_unverified);
+        }
+        if (!message.equals(lastObservation)) {
+            Log.i("ShengDolby", "Spatial playback state: " + message);
+            lastObservation = message;
         }
         summary = message;
         worker.postDelayed(poll, appliedOutput == null ? 2000 : 750);
