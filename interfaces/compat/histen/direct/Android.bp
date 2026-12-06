@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: Apache-2.0
+python_binary_host {
+    name: "sheng_histen_direct_assets_tool",
+    main: "assets.py",
+    srcs: ["assets.py"],
+}
+
+genrule {
+    name: "sheng_histen_direct_tables",
+    tools: ["sheng_histen_direct_assets_tool"],
+    srcs: [
+        "scene-music.scalar",
+        "stock/etc/audio/sws/lph_config.prm",
+        "stock/etc/audio/sws/tws_config.prm",
+        "stock/etc/audio/sws/sur_config.prm",
+        "stock/etc/audio/sws/teh_config.prm",
+        "stock/etc/audio/sws/reb_config.prm",
+        "stock/etc/audio/sws/hvs_hrtf_config.prm",
+        "stock/etc/audio/sws/hvs_er_config.prm",
+        "stock/etc/audio/sws/hvs_reb_config.prm",
+    ],
+    tool_files: ["stock.sha256"],
+    out: ["sheng_histen_tables.s"],
+    cmd: "$(location sheng_histen_direct_assets_tool) tables $(out) $(location stock.sha256) $(in)",
+}
+
+genrule {
+    name: "sheng_histen_direct_original_core",
+    tools: ["sheng_histen_direct_assets_tool"],
+    srcs: ["stock/lib/libhisten_z.so"],
+    tool_files: ["stock.sha256"],
+    out: ["libhisten_z.so"],
+    cmd: "$(location sheng_histen_direct_assets_tool) core $(out) $(location stock.sha256) $(in)",
+}
+
+cc_defaults {
+    name: "sheng_histen_direct_odm_defaults",
+    device_specific: true,
+    compile_multilib: "64",
+    relative_install_path: "soundfx",
+    stl: "none",
+}
+
+cc_prebuilt_library_shared {
+    name: "libsheng_histen_direct_core",
+    stem: "libhisten_z",
+    defaults: ["sheng_histen_direct_odm_defaults"],
+    srcs: [":sheng_histen_direct_original_core"],
+    strip: {
+        none: true,
+    },
+    // Bionic resolves math imports from the adapter's direct libm dependency.
+    shared_libs: ["libm"],
+}
+
+cc_library_shared {
+    name: "libsheng_histen_direct",
+    defaults: ["sheng_histen_direct_odm_defaults"],
+    srcs: [
+        "direct.c",
+        ":sheng_histen_direct_tables",
+    ],
+    export_include_dirs: ["."],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+    ldflags: [
+        "-Wl,--enable-new-dtags,-rpath,$ORIGIN",
+        "-Wl,--no-as-needed",
+    ],
+    shared_libs: [
+        "libsheng_histen_direct_core",
+        "libm",
+    ],
+    required: ["libsheng_histen_direct_core"],
+}
