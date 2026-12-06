@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: Apache-2.0
+cc_defaults {
+    name: "sheng_misound_prebuilt_defaults",
+    vendor: true,
+    compile_multilib: "64",
+    strip: {
+        none: true,
+    },
+    shared_libs: [
+        "libutils",
+        "libcutils",
+        "liblog",
+        "libc++",
+        "libc",
+        "libm",
+        "libdl",
+    ],
+}
+
+cc_prebuilt_library_shared {
+    name: "libsheng_misound_v33",
+    defaults: ["sheng_misound_prebuilt_defaults"],
+    srcs: ["libsheng_misound_v33.so"],
+}
+
+cc_prebuilt_library_shared {
+    name: "libsheng_misoundfx",
+    defaults: ["sheng_misound_prebuilt_defaults"],
+    stem: "libmisoundfx",
+    relative_install_path: "soundfx",
+    srcs: ["libmisoundfx.so"],
+    shared_libs: ["libsheng_misound_v33"],
+}

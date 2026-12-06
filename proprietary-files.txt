@@ -1883,8 +1883,8 @@ vendor/lib64/sensors.ssc.so
 vendor/lib64/soundfx/libasphere.so
 vendor/lib64/soundfx/libdlbvol.so
 vendor/lib64/soundfx/libhwdap.so
-# sheng OS2.0.211.0.VNXCNXM (Android 15)
-vendor/lib64/soundfx/libmisoundfx.so|dcd8502ed5b6624d3b3ef4d95379845902e58386
+# sheng OS3.0.303.0.WNXCNXM; tools/prepare_sheng_misound.py owns the installed copy.
+vendor/lib64/soundfx/libmisoundfx.so;EXTRACT_ONLY|9779d0fa5da05d5e1230ffc2d4dd29cf0a22042f
 vendor/lib64/soundfx/libquasar.so
 vendor/lib64/soundfx/libswgamedap.so
 vendor/lib64/soundfx/libswspatializer.so

@@ -162,6 +162,9 @@ PRODUCT_PACKAGES += \
     ShengDolby \
     libshgdolby_foundation
 
+# Stock sheng MiSound and its private VNDK 33 message ABI.
+PRODUCT_PACKAGES += libsheng_misoundfx
+
 # DRM
 PRODUCT_PACKAGES += \
     android.hardware.drm-service.clearkey
