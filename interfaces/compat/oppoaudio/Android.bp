@@ -1,0 +1,9 @@
+cc_library_static {
+    name: "libsheng_oppo_spatializer_core",
+    device_specific: true,
+    compile_multilib: "64",
+    srcs: ["spatializer.c"],
+    export_include_dirs: ["."],
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+    visibility: ["//visibility:private"],
+}

@@ -1,0 +1,9 @@
+# OPPO Spatializer core for local sheng tests
+
+`libsheng_oppo_spatializer_core` is a private static archive. Link the test client against the verified ODM `liboplus_audiox.so`. Its ODM `libMNN.so` dependency and the reference sheng Bionic runtime must be on the loader path. The stock Spatializer AIDL factory supplies the ABI evidence only (ODM `lib64/soundfx/libOplusSpatializerAidl.so`, SHA-256 `4aa7cd3a7fae520a2bde18d48ab092e4d72a23eec3bb6e419e23278cf9dc0fb7`).
+
+Call `sheng_spat_open` with a NULL-initialized slot and full verified headphone/room blobs. Each optional blob can be omitted as `(NULL, 0)`. The wrapper owns copies, applies the 53,208-byte headphone payload before reinit and loads the room model last. Process one block at a time using `sheng_spat_process`, then release the slot with `sheng_spat_close`. Calls on one context must be serialized. The tested path uses profile 0, 480 frames of interleaved signed 32-bit little-endian PCM with six input and two output channels, zero pose and unit volume. The output capacity is measured in samples. It may overlap the input.
+
+In WSL from this directory, run `bash verify.sh INPUT NEW_OUT_DIR` with the `oppo-audio-offline-20261206-101657` input report. The script builds the AArch64 static archive and client using sheng Clang, Bionic headers and the R2 CRT. Set `ANDROID_BUILD_TOP` or `SHENG_CRT` to override those locations. It compares each stereo output with the saved PCM baseline and checks all six impulse slots against the direct core probe.
+
+`python3 extract.py --odm MOUNTED_ODM NEW_DEST` stages the original files from a read-only ODM root. Use `--input INPUT` for the pre-extracted report. Both use `inputs.tsv` and publish a new directory after all four files pass their size and SHA-256 checks. Keep build output and extracted binaries outside the source tree.
