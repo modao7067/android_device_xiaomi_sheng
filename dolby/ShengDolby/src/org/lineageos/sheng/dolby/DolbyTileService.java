@@ -20,8 +20,7 @@ public final class DolbyTileService extends TileService {
         VIPER(MiSoundAudition.VIPER, R.string.effect_viper),
         HISTEN(MiSoundAudition.HISTEN, R.string.effect_histen),
         OREALITY(MiSoundAudition.OREALITY, R.string.effect_oreality),
-        BOSE(MiSoundAudition.BOSE, R.string.effect_bose),
-        OFF(MiSoundAudition.OFF, R.string.effect_off);
+        BOSE(MiSoundAudition.BOSE, R.string.effect_bose);
 
         final int effect;
         final int title;
@@ -79,7 +78,7 @@ public final class DolbyTileService extends TileService {
                         choices.refresh(picker.getListView());
                         return;
                     }
-                    if (choice == Choice.OFF || controller.getState().selectedEffect != choice.effect
+                    if (controller.getState().selectedEffect != choice.effect
                             || controller.getState().failed) {
                         controller.setSelectedEffect(choice.effect);
                     }
