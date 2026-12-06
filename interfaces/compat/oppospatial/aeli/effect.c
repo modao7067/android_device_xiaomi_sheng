@@ -60,12 +60,12 @@ static bool known_cap(unsigned cap) {
 }
 static int open_if_ready(Instance *s) {
   unsigned cap = effective_cap(s);
-  if (!s->enabled || !s->level || !s->tuned || !cap || s->stream)
+  if (!s->enabled || !s->level || !s->tuned || !known_cap(cap) || s->stream)
     return 0;
-  if (!speaker_configured(s) || !known_cap(cap) ||
-      (s->tuning.cap && s->tuning.cap != s->trackMax) ||
-      (s->tuning.index != 8 && cap != 6))
+  if (!speaker_configured(s))
     return -ENOTSUP;
+  if (s->tuning.cap && s->tuning.cap != s->trackMax)
+    return 0;
   int rc = sheng_spatial_pcm_stream_open(
       &s->stream, "/odm/etc/spatializer", 48000, s->config.inputCfg.channels,
       s->config.outputCfg.channels, cap, s->tuning.index, s->tuning.db,
@@ -304,14 +304,11 @@ static int set_tuning(Instance *s, const uint8_t *value, size_t size) {
     return -EINVAL;
   }
   memcpy(&t, value, sizeof(t));
-  bool knownCap = !t.cap || known_cap(t.cap);
-  // Only tuples compared against the stationary donor in mapping/check_pcm.py.
-  bool normal = t.index == 8 && t.db == -9.f;
-  bool endpoint =
-      s->config.inputCfg.channels == AUDIO_CHANNEL_OUT_7POINT1 &&
-      (!t.cap || t.cap == 6) &&
-      ((t.index == 0 && t.db == -18.f) || (t.index == 16 && t.db == 0.f));
-  if (!knownCap || t.bank != 1 || !(normal || endpoint)) {
+  // c17 profile index and bank select assets; attenuation is the port gain in
+  // dB.
+  if ((t.cap && (!known_cap(t.cap) || (s->trackMax && t.cap != s->trackMax))) ||
+      t.index > 16 || t.bank > 1 || !isfinite(t.db) || t.db < -758.f ||
+      t.db > 0.f) {
     forget_tuning(s);
     return -ENOTSUP;
   }
@@ -348,6 +345,8 @@ static int set_tracks(Instance *s, const uint8_t *values, size_t bytes) {
         maximum = count;
     }
   }
+  if (s->device != AUDIO_DEVICE_NONE && s->device != AUDIO_DEVICE_OUT_SPEAKER)
+    return -ENOTSUP;
   s->trackMax = maximum;
   unsigned cap = effective_cap(s);
   if (!maximum || cap != previous ||
@@ -358,7 +357,8 @@ static int set_tracks(Instance *s, const uint8_t *values, size_t bytes) {
   }
   if (!bytes || bytes % sizeof(uint32_t))
     return -EINVAL;
-  if (!maximum || (s->configured && !known_cap(cap)))
+  if (!maximum || (s->configured && !known_cap(cap)) ||
+      (s->tuned && s->tuning.cap && s->tuning.cap != maximum))
     return -ENOTSUP;
   return open_if_ready(s);
 }

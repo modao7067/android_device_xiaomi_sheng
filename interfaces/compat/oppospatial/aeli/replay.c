@@ -83,7 +83,7 @@ static void pending(void) {
   query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){0}, 1);
 }
 int main(int argc, char **argv) {
-  CHECK(argc == 5 || argc == 8);
+  CHECK(argc == 5 || argc == 8 || argc == 9);
   void *so = dlopen(argv[1], RTLD_NOW);
   if (!so)
     fprintf(stderr, "%s\n", dlerror());
@@ -141,10 +141,12 @@ int main(int argc, char **argv) {
   cfg.inputCfg.channels = mask;
   CHECK(!status(EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg)));
   struct sheng_spatial_tuning tune = {width, 8, -9, 1};
-  if (argc == 8) {
+  if (argc >= 8) {
     tune.cap = strtoul(argv[5], NULL, 10);
     tune.index = strtoul(argv[6], NULL, 10);
     tune.db = strtof(argv[7], NULL);
+    if (argc == 9)
+      tune.bank = strtoul(argv[8], NULL, 10);
   }
   unsigned request = tune.cap;
   uint32_t track = (uint32_t[]){
@@ -165,13 +167,25 @@ int main(int argc, char **argv) {
   CHECK(!status(EFFECT_CMD_DISABLE, NULL, 0));
   CHECK(!tuning(&tune, sizeof(tune)));
   pending();
+  CHECK(tracks((uint32_t[]){1}, 1) == -ENOTSUP);
   CHECK(!status(EFFECT_CMD_ENABLE, NULL, 0));
   pending();
   CHECK(!tracks(&track, 1));
   query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){1}, 1);
+  struct sheng_spatial_tuning legacy = tune;
+  legacy.cap = request;
+  CHECK(!tuning(&legacy, sizeof(legacy)));
+  unsigned other = request == 2 ? 6 : 2;
+  uint32_t otherMask = other == 6 ? 0x3f : 3;
+  CHECK(tracks(&otherMask, 1) == -ENOTSUP);
+  pending();
+  CHECK(tuning(&legacy, sizeof(legacy)) == -ENOTSUP);
+  CHECK(!tracks(&track, 1));
+  pending();
+  CHECK(!tuning(&tune, sizeof(tune)));
   const struct sheng_spatial_tuning invalid[] = {
-      {3, 8, -9, 1}, {2, 7, -9, 1}, {2, 8, NAN, 1},
-      {2, 8, -9, 2}, {2, 16, 0, 1}, {6, 8, -18, 1}};
+      {3, 8, -9, 1},   {0, 17, -9, 1},    {0, 8, NAN, 1},      {0, 8, -9, 2},
+      {0, 0, -759, 0}, {0, 16, 0.01f, 1}, {0, 8, -INFINITY, 1}};
   for (unsigned i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
     CHECK(tuning(&invalid[i], sizeof(tune)) == -ENOTSUP);
     pending();
@@ -198,7 +212,12 @@ int main(int argc, char **argv) {
   pending();
   uint32_t malformed[] = {0, 4, 8, SPATIALIZER_PARAM_INPUT_CHANNEL_MASK, 3};
   CHECK(status(EFFECT_CMD_SET_PARAM, malformed, sizeof(malformed)) == -EINVAL);
-  CHECK(!tracks((uint32_t[]){3, 0x3f, 0x2d63f}, 3) || tune.index != 8);
+  CHECK(!tracks((uint32_t[]){3, 0x3f, 0x2d63f}, 3));
+  CHECK(snapshot().requested_max == 12 && snapshot().stream_cap == width);
+  CHECK(tracks((uint32_t[]){1}, 1) == -ENOTSUP);
+  pending();
+  CHECK(!tracks((uint32_t[]){3, 3}, 2));
+  CHECK(snapshot().requested_max == 2 && snapshot().stream_cap == 2);
   CHECK(!tracks((uint32_t[]){3, track, 3}, 3));
   CHECK(!(*h)->command(h, EFFECT_CMD_RESET, 0, NULL, NULL, NULL));
   query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){1}, 1);
@@ -334,8 +353,8 @@ int main(int argc, char **argv) {
   fprintf(stderr,
           "Verified PCM and released instance; closing library handle\n");
   CHECK(!dlclose(so));
-  printf(
-      "PASS mask=%#x mode=%s frames=%zu buffered=480 cap=%u index=%u db=%.0f\n",
-      mask, argv[4], frames, request, tune.index, tune.db);
+  printf("PASS mask=%#x mode=%s frames=%zu buffered=480 cap=%u index=%u "
+         "db=%.9g bank=%u\n",
+         mask, argv[4], frames, request, tune.index, tune.db, tune.bank);
   return 0;
 }

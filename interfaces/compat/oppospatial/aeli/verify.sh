@@ -3,6 +3,8 @@
 set -euo pipefail
 src=$(cd "$(dirname "$0")" && pwd)
 fixture=$(realpath -e "${1:?pass a verified PCM replay directory}")
+domain=
+if [[ -n ${2:-} ]]; then domain=$(realpath -e "$2"); fi
 top=${ANDROID_BUILD_TOP:-$(realpath "$src/../../../../../../..")}
 prior=${SHENG_BUILD:-$top/out-sheng-pixel-final-20261205-r2}
 cd "$(mktemp -d "$src/out.XXXXXXXX")"
@@ -55,3 +57,28 @@ for mask in 3 3f 63f 2d63f; do
 done
 run_replay 63f 6 0 -18 write
 run_replay 63f 6 16 0 write
+
+# Rebuild selected captures (the wide sweep retains hashes of its transient PCM).
+if [[ -n $domain ]]; then
+    echo "e83fa6f5c22548871622cccf730d24271e8cea95fbe5be9d2c33a82b37c98e22  $domain/pcm-results.json" | sha256sum -c -
+    echo "014d31ca93eecf29c0451645f6de8ca7c45c1f48db2fc596710cee96d899c807  $domain/probe" | sha256sum -c -
+    python3 -B - "$domain/pcm-results.json" > domain-cases.tsv <<'PY'
+import json, sys
+rows = [r for r in json.load(open(sys.argv[1])) if r['policy_step'] is not None]
+assert len({(r['index'], r['bank'], r['policy_step']) for r in rows}) == 17*2*26
+for r in rows:
+    if r['index'] == r['policy_step'] % 17:
+        print(r['index'], r['db'], r['bank'], r['sha256'])
+PY
+    runner=(qemu-aarch64 -L "$root" -E "LD_LIBRARY_PATH=$libs" "$root/system/bin/linker64")
+    while read -r index db bank digest; do
+        "${runner[@]}" "$domain/probe" 0x63f 6 3 "$index" "$db" "$bank" domain.pcm
+        echo "$digest  domain.pcm" | sha256sum -c -
+        "${runner[@]}" "$PWD/replay" "$PWD/$lib" domain.pcm 63f write 6 "$index" "$db" "$bank"
+    done < domain-cases.tsv
+    # Default 5.1 mixer carrying stereo at the observed nominal 1/25 setting.
+    for bank in 0 1; do
+        "${runner[@]}" "$domain/probe" 0x3f 2 3 1 -55.157894 "$bank" packed.pcm
+        "${runner[@]}" "$PWD/replay" "$PWD/$lib" packed.pcm 3f write 2 1 -55.157894 "$bank"
+    done
+fi
