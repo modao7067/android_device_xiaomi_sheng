@@ -22,4 +22,4 @@ if [[ ${2:-mapping} == pcm ]]; then
 fi
 "$tc/bin/clang++" --target=aarch64-linux-android35 -std=c++20 -nostdinc++ -nostdlibinc -nostdlib -pie -fno-exceptions -fno-rtti -Wl,--export-dynamic -isystem "$tc/android_libc++/ndk/aarch64/include/c++/v1" -isystem "$tc/include/c++/v1" -isystem "$hdr/include" -isystem "$hdr/kernel/uapi/asm-arm64" -isystem "$hdr/kernel/uapi" -isystem "$hdr/kernel/android/uapi" -I"$bind/include_cpp" -I"$bind/include_ndk" -I"$bind/include_platform" -I"$gen" "$crt" "$probe_source" -L"$odm" -L"$root/system/lib64" -L"$product/system/lib64" "${extra[@]}" -lOplusSpatializerAidl -lc++_shared -ldl -lc -o probe
 libs=$odm:$root/system/lib64:$product/system/lib64:$product/system/lib64/bootstrap:$product/vendor/lib64:$product/system_ext/lib64
-python3 -B "$analyzer" "$d" "$root/system/bin/linker64" "$libs"
+python3 -B "$analyzer" "$d" "$root/system/bin/linker64" "$libs" "${@:3}"

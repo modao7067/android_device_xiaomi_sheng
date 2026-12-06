@@ -25,11 +25,20 @@
 
 四种输入 mask 各自遍历五种上限，固定 bank 1、index 8、−9 dB。7.1、上限 6 另测 index 0 / −18 dB 和 index 16 / 0 dB。输入 `0`、`0x33`、`0x603`、`0x60f` 及四声道输出在 donor 的 `isSupportedChannelMask` 与候选 open 处核对拒绝。上限 0 的拒绝是适配器自己的输入规则。
 
-上限、设备、音量与 bank 均为显式测试条件。内容或路由如何自动选择上限、系统音量到原厂索引和 dB 的换算、方向到 bank 的映射、会话内切档和头部跟踪仍待系统侧证据。完整 float 回放仅覆盖静止的内置扬声器音乐分支及 bank 1，物理单元分配和实时性需真机验证。
+提供 sheng 真机 `AudioSystem` 的 speaker MUSIC 曲线收据时，`pcm` 模式再对 7.1、上限 6 运行两种 bank × 17 个 OEM index × 收据内 26 个 nominal dB。每个组合新建会话，通过 donor `setParam` 输入 folding=1、rotation=1 或 0，分别选择 bank 0 或 1。经 `setParamforSpeaker` 输入 index 与 float dB。核对 donor 的 rotation 日志、按组加载的五个参数文件、实际 speaker/music 核心实例的加载 level 和处理 dB，最后核对整个输出。两个 bank 的对应文件 SHA-256 逐对相同，因此识别 bank 需用原厂控制与文件日志。每个会话的 SHA-256 和块数见 `pcm-results.json`。曲线档位 `policy_step` 和 OEM `index` 独立记录。
+
+原厂 level 1、2、3、4、5 依次对应 index 0–3、4–7、8–11、12–14、15–16。两个 bank 各有五个 level。`controls/` 中的静态取证说明原厂生产端如何选上限、发送 index、由端口增益计算 dB 及由旋转和折叠状态选择 bank。对 sheng 当前 1/25 档，AudioSystem 给出 nominal −55.157894 dB；发送给 donor 的实际端口 dB 仍需播放时取证。26 档曲线只用于构造回放输入。这里覆盖静止扬声器音乐的新建会话，未测活动会话内的切换、物理单元分配或播放时延。
 
 ## 离线复跑
 
-从本目录运行 `bash replay.sh /mnt/e/XiaomiPad6SProPort6.18-artifacts/reports`。每次在上级目录创建新的 `out.mapping.*`。`mapping.json` 给出逐声道非零平面、最终 stereo 与静音对照的数值最大差和 PCM SHA-256；每个布局和上限子目录包含原始 `.bin` 与 `.log`。`.bin` 每块依次为输入宽度 × 480 的小端 S32 和 960 个小端 float 输出。
+以实际曲线运行完整 stereo 对照（省略曲线路径时仅运行原有布局回归）：
+
+```bash
+bash replay.sh /mnt/e/XiaomiPad6SProPort6.18-artifacts/reports pcm \
+    "$WORKSPACE/reports/oppo-spatial-pcm-20261207-0046/volume-curve.log" --jobs 6
+```
+
+逐声道 S32 映射可从本目录运行 `bash replay.sh /mnt/e/XiaomiPad6SProPort6.18-artifacts/reports`。每次在上级目录创建新的 `out.mapping.*`。`mapping.json` 给出逐声道非零平面、最终 stereo 与静音对照的数值最大差和 PCM SHA-256；每个布局和上限子目录包含原始 `.bin` 与 `.log`。`.bin` 每块依次为输入宽度 × 480 的小端 S32 和 960 个小端 float 输出。
 
 两次带时间标记的完整回放分别位于 `../out.mapping.wc16XoLw`、`../out.mapping.kQmDIZts`。每次 8 组设置、72 个独立会话、288 块，逐样本验证 1,167,360 个核心输入值，两轮所有激励的输出 SHA 一致。最终目录的 `repeat.json` 记录两轮核对身份。
 

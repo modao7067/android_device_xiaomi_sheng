@@ -18,17 +18,18 @@ extern "C" int speaker_param(void *, int, unsigned,
 static constexpr char assets[] = "/odm/etc/spatializer";
 
 int main(int argc, char **argv) {
-  if (argc != 7)
+  if (argc != 8)
     return 2;
   unsigned mask = strtoul(argv[1], nullptr, 0), cap = atoi(argv[2]);
   unsigned output_mask = strtoul(argv[3], nullptr, 0);
   int index = atoi(argv[4]);
   float db = strtof(argv[5], nullptr);
-  FILE *capture = fopen(argv[6], "wb");
+  int bank = atoi(argv[6]);
+  FILE *capture = fopen(argv[7], "wb");
   CHECK(capture);
   sheng_speaker_pcm *pcm = nullptr;
   int rc = sheng_speaker_pcm_open(&pcm, assets, 48000, mask, output_mask, cap,
-                                  index, db, 1);
+                                  index, db, bank);
   if (!valid(mask, output_mask)) {
     CHECK(rc == -EINVAL && !pcm);
     return fclose(capture);
@@ -42,6 +43,9 @@ int main(int argc, char **argv) {
   CHECK(!param(ctx, 0x100100b9, sizeof(speaker), &speaker));
   CHECK(!param(ctx, 0x100100ba, sizeof(cap), &cap));
   device(ctx, 2);
+  int folding = 1, rotation = bank == 0 ? 1 : 0;
+  CHECK(!param(ctx, 0x100100c0, sizeof(folding), &folding));
+  CHECK(!param(ctx, 0x100100bf, sizeof(rotation), &rotation));
   CHECK(!speaker_param(ctx, 0x100100be, sizeof(index), &index));
   CHECK(!speaker_param(ctx, 0x100100c2, sizeof(db), &db));
   level(ctx, 1);
