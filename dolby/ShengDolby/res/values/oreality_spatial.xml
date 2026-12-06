@@ -1,13 +1,12 @@
 <resources>
     <string name="spatial_title">Spatial audio</string>
     <string name="spatial_external">%1$s is already enabled in system speaker settings</string>
-    <string name="spatial_volume">Speaker attenuation is verified at media volume 1 of 25</string>
+    <string name="spatial_volume">For now, set media volume to the first step above mute to use spatial audio.</string>
     <string name="spatial_busy">Spatializer unavailable or in use. Retrying…</string>
     <string name="spatial_attach">Waiting for speaker output</string>
     <string name="spatial_wait_play">Waiting for media playback</string>
-    <string name="spatial_no_frames">Waiting for processed frames</string>
+    <string name="spatial_no_frames">Starting spatial audio…</string>
     <string name="spatial_format">Current playback format is unsupported</string>
-    <string name="spatial_wet">Processing audio on this output</string>
-    <string name="spatial_observation">%1$s · IO %2$d · %3$d frames · speaker curve %4$.2f dB</string>
-    <string name="spatial_unverified">Unable to verify the sheng output session. Retrying…</string>
+    <string name="spatial_wet">Spatial audio is on</string>
+    <string name="spatial_unverified">Connecting to the audio output…</string>
 </resources>

@@ -219,7 +219,7 @@ final class OppoSpatial {
         if (s.sameOutput(appliedOutput) && s.advancing(previous)
                 && tuned) status = R.string.spatial_wet;
         previous = s;
-        return context.getString(R.string.spatial_observation, context.getString(status), io, s.frames, curve);
+        return context.getString(status);
     }
 
     private void observe() {

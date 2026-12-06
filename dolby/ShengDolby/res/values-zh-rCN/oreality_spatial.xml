@@ -1,13 +1,12 @@
 <resources>
     <string name="spatial_title">空间音频</string>
     <string name="spatial_external">系统已单独启用扬声器%1$s</string>
-    <string name="spatial_volume">已核对媒体音量 1/25 时的扬声器衰减</string>
+    <string name="spatial_volume">当前版本仅支持最低一格媒体音量</string>
     <string name="spatial_busy">空间音频服务不可用或被占用，正在重试…</string>
     <string name="spatial_attach">等待扬声器输出</string>
     <string name="spatial_wait_play">等待媒体播放</string>
-    <string name="spatial_no_frames">等待处理帧增长</string>
+    <string name="spatial_no_frames">正在开启空间音频…</string>
     <string name="spatial_format">当前播放格式不支持空间音频</string>
-    <string name="spatial_wet">此输出正在处理空间音频</string>
-    <string name="spatial_observation">%1$s · IO %2$d · %3$d 帧 · 扬声器曲线 %4$.2f dB</string>
-    <string name="spatial_unverified">无法核实 sheng 输出会话，正在重试…</string>
+    <string name="spatial_wet">空间音频已生效</string>
+    <string name="spatial_unverified">正在连接音频输出…</string>
 </resources>

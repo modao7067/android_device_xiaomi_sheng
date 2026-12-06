@@ -1,13 +1,12 @@
 <resources>
     <string name="spatial_title">空間音訊</string>
     <string name="spatial_external">系統已獨立啟用揚聲器%1$s</string>
-    <string name="spatial_volume">已核對媒體音量 1/25 時的揚聲器衰減</string>
+    <string name="spatial_volume">目前僅支援最低一格媒體音量</string>
     <string name="spatial_busy">空間音訊服務無法使用或使用中，正在重試…</string>
     <string name="spatial_attach">等待揚聲器輸出</string>
     <string name="spatial_wait_play">等待媒體播放</string>
-    <string name="spatial_no_frames">等待處理影格增加</string>
+    <string name="spatial_no_frames">正在開啟空間音訊…</string>
     <string name="spatial_format">目前播放格式不支援空間音訊</string>
-    <string name="spatial_wet">此輸出正在處理空間音訊</string>
-    <string name="spatial_observation">%1$s · IO %2$d · %3$d 影格 · 揚聲器曲線 %4$.2f dB</string>
-    <string name="spatial_unverified">無法核實 sheng 輸出工作階段，正在重試…</string>
+    <string name="spatial_wet">空間音訊已生效</string>
+    <string name="spatial_unverified">正在連接音訊輸出…</string>
 </resources>
