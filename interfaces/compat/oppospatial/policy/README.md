@@ -1,10 +1,9 @@
-# sheng 扬声器空间音频输出策略
+# sheng 空间音频输出策略
 
-`speaker-profile.patch` 以设备树为补丁根。仅从 sheng 原厂 ODM 提取一个 mixPort，并在已有 `Speaker` 路由末尾追加该 source。保留现有主输出、deep buffer、耳机、蓝牙、USB、效果注册和功放配置。当前设备树已接入该策略。`verify.py` 逆向应用补丁核对父版，解析父版及候选的全部 XInclude，以本树 HIDL 7.1 schema 校验完整配置，并核对两个效果 ELF 的身份与导出。WSL 离线入口如下。
+`Speaker`、`BT A2DP Out` 和 `BT A2DP Headphones` 复用 sheng 原厂主音频模块的空间混音端口。通用 A2DP 还需控制器确认当前媒体端点属于耳机。`speaker-profile.patch` 记录扬声器端口和路由，`bluetooth-profile.patch` 记录随后增加的两个蓝牙路由。复核脚本从当前配置还原两版历史输入，验证完整 XML 和原厂端点。
 
 ```sh
 cd /root/sheng-pixelos/android/device/xiaomi/sheng
-git apply --reverse --check interfaces/compat/oppospatial/policy/speaker-profile.patch
 python3 -B interfaces/compat/oppospatial/policy/verify.py
 ```
 

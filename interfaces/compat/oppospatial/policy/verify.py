@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Read-only replay of the sheng speaker-only profile delta; never loads an effect."""
+"""Read-only replay of the sheng speaker and Bluetooth profile deltas; never loads an effect."""
 import argparse
 import hashlib
 import json
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
@@ -51,19 +52,26 @@ def exports(path):
 def check(product, donor):
     patched, stock = BASE.read_bytes(), STOCK.read_bytes()
     require(sha(stock) == 'a062d1fabcd89a83f08aa69a9e0c3ea434a52ff233c0bad61abbf23f09f5d820', 'unexpected stock ODM')
-    base = subprocess.check_output(['patch', '--reverse', '--batch', '--silent', '--fuzz=0', '--no-backup-if-mismatch',
-                                    '--reject-file=-', '--output=-', BASE, HERE / 'speaker-profile.patch'])
+    def reverse(data, patch):
+        with tempfile.NamedTemporaryFile() as src:
+            src.write(data)
+            src.flush()
+            return subprocess.check_output(['patch', '--reverse', '--batch', '--silent', '--fuzz=0',
+                                            '--no-backup-if-mismatch', '--reject-file=-', '--output=-',
+                                            src.name, HERE / patch])
+    speaker_only = reverse(patched, 'bluetooth-profile.patch')
+    base = reverse(speaker_only, 'speaker-profile.patch')
     require(sha(base) == '8f800c4a8de3e34203197e8e4d93bcdfa01e6350e9ff83e4aebc77f5677eab72', 'unexpected SKU parent')
-    require((product / 'vendor' / SKU).read_bytes() in (base, patched), 'unexpected build output')
-    # Undo exactly the two permitted byte edits and require byte-for-byte recovery.
+    require((product / 'vendor' / SKU).read_bytes() in (base, speaker_only, patched), 'unexpected build output')
     stock_port = re.search(rb'^ +<mixPort name="spatial output"[^>]*>.*?</mixPort>\n', stock, re.M | re.S)[0]
-    require(patched.count(stock_port) == 1 and patched.count(b',spatial output"') == 1, 'unexpected patch extent')
+    require(patched.count(stock_port) == 1 and patched.count(b',spatial output"') == 3, 'unexpected patch extent')
     require(patched.replace(stock_port, b'').replace(b',spatial output"', b'"') == base, 'unrelated changes')
-    q = "./modules/module[@name='primary']"
+    sinks = ['Speaker', 'BT A2DP Out', 'BT A2DP Headphones']
     for raw in (stock, patched):
-        primary = one(ET.fromstring(raw), q)
-        speaker = one(primary, "./routes/route[@sink='Speaker']")
-        require(NAME in speaker.attrib['sources'].split(','), 'missing speaker route')
+        primary = one(ET.fromstring(raw), "./modules/module[@name='primary']")
+        for name in sinks + ['BT A2DP Speaker', 'BT SCO Headset']:
+            sources = one(primary, f"./routes/route[@sink='{name}']").attrib['sources'].split(',')
+            require((NAME in sources) == (name in sinks), 'unexpected spatial route for ' + name)
     schema = TOP / 'hardware/interfaces/audio/7.1/config/audio_policy_configuration.xsd'
     for raw in (base, patched):
         tree = ET.fromstring(raw)
@@ -77,7 +85,7 @@ def check(product, donor):
     symbols = exports(donor)
     require({'queryEffect', 'createEffect', 'destroyEffect'} <= symbols and 'AELI' not in symbols, 'unexpected OPPO ABI')
     return dict(parent_sha256=sha(base), stock_sha256=sha(stock), candidate_sha256=sha(patched),
-                xsd='7.1; parent and candidate including vendor fragments', only_new_route='Speaker',
+                xsd='7.1; parent and candidate including vendor fragments', spatial_routes=sinks,
                 effect_library_sha256=hashes, donor_exports_legacy_factory=False)
 
 
