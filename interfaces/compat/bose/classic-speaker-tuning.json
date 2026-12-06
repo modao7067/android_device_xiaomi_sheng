@@ -1,0 +1,39 @@
+{
+  "donor_build": "myron OS3.0.310.0.WPMCNXM",
+  "runtime_available": false,
+  "status": "offline XML comparison only; generic DMS opcode 1 writes three endpoints",
+  "programs": {
+    "Bass_Boost": {
+      "donor_profile": "Bass",
+      "sheng_profile": "Music",
+      "target_id": 2
+    },
+    "Clear_Voice": {
+      "donor_profile": "Loudness",
+      "sheng_profile": "Music",
+      "target_id": 2
+    },
+    "Default-reference": {
+      "donor_profile": "Default",
+      "sheng_profile": "Dynamic",
+      "target_id": 0
+    }
+  },
+  "dms_parameters": {
+    "ieq_mode": 104,
+    "dialog_enabled": 105,
+    "dialog_amount": 108,
+    "scalar_value_bytes": 4,
+    "set_parameter_key": 5,
+    "set_value_bytes": 20,
+    "native_effect_param_envelope_bytes": 36,
+    "warning": "key-5 op-1 request has no endpoint field; native DMS selects the Port from the effect context/device. No verified linkage from AudioTrack route to this effect context; do not send."
+  },
+  "acceptance": {
+    "apk_selection": "original hash-pinned MiSound classes.dex preference callback host-replayed",
+    "speaker_scoped_dms_write": "unverified and disabled",
+    "valid_active_dap_instance": "not observed",
+    "speaker_parameter_readback_restore": "not performed",
+    "availability": "false"
+  }
+}

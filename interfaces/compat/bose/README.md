@@ -23,3 +23,9 @@ K90 在 MiSound profile 发生变化时用 Android 效果参数 31 携带值 0�
 ```sh
 python3 interfaces/compat/bose/audit_selector_route.py /mnt/e/XiaomiPad6SProPort6.18-artifacts/reports/bose-myron310-route-20261206
 ```
+
+### 经典外放：离线候选与边界
+
+`tests/replay_apk.py <MiSound.apk> <aapt2>` 回放固定版本 APK 的偏好回调。`Bass_Boost` 是 `speffect_bass_boost` 的值，不是点选 `bose_effect_selector` 本身的结果。仅观察到经典选中 Dolby 不能确定用户选择了哪一个节目，也不能证明存在一个独立的 Bose Android effect。
+
+`tests/verify_classic.py <myron-sheng-speaker-profiles 目录>` 对照扬声器节目中的三个候选配置，验证只有指定扬声器的用户参数被改变；逐字节检查保留耳机、设备校准及注释。**这些配置未装入产品**。在 sheng 的有效扬声器 DAP 会话完成参数作用域、读回和恢复验证以前，不应开放 Bose 选项或用这些候选覆盖日常 Dolby 配置。
