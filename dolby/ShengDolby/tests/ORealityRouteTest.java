@@ -33,6 +33,23 @@ public final class ORealityRouteTest {
     expect(OReality.HEADPHONES.equals(OReality.forOutput(OReality.mediaEndpointType(
         AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES, AudioManager.AUDIO_DEVICE_CATEGORY_UNKNOWN))),
         "native Bluetooth headphone classification was lost");
+    expect(OReality.isBluetoothHeadphoneClass(
+        android.bluetooth.BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET),
+        "wearable headset class was not recognized");
+    expect(OReality.isBluetoothHeadphoneClass(
+        android.bluetooth.BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES),
+        "headphones class was not recognized");
+    expect(!OReality.isBluetoothHeadphoneClass(
+        android.bluetooth.BluetoothClass.Device.AUDIO_VIDEO_LOUDSPEAKER),
+        "Bluetooth loudspeaker was misclassified as headphones");
+    expect(OReality.HEADPHONES.equals(OReality.forOutput(OReality.mediaEndpointType(
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP,
+        AudioManager.AUDIO_DEVICE_CATEGORY_UNKNOWN, true))),
+        "Bluetooth class headphone fallback was not selected");
+    expect(OReality.forOutput(OReality.mediaEndpointType(
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP,
+        AudioManager.AUDIO_DEVICE_CATEGORY_SPEAKER, true)) == null,
+        "Bluetooth class must not override an explicit speaker category");
     for (int category : new int[] {AudioManager.AUDIO_DEVICE_CATEGORY_HEADPHONES,
         AudioManager.AUDIO_DEVICE_CATEGORY_SPEAKER, AudioManager.AUDIO_DEVICE_CATEGORY_UNKNOWN}) {
       int type = OReality.mediaEndpointType(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,

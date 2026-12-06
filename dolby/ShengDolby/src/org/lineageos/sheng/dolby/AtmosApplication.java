@@ -4,6 +4,8 @@ package org.lineageos.sheng.dolby;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.SharedPreferences;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothClass;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
@@ -220,11 +222,20 @@ public final class AtmosApplication extends ContextWrapper {
       if (outputs.size() == 1) {
         var device = outputs.get(0);
         int category = AudioManager.AUDIO_DEVICE_CATEGORY_UNKNOWN;
+        boolean bluetoothClassIdentifiesHeadphones = false;
         if (device.getInternalType() == android.media.AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP
-            && android.bluetooth.BluetoothAdapter.checkBluetoothAddress(device.getAddress())) {
+            && BluetoothAdapter.checkBluetoothAddress(device.getAddress())) {
           category = audio.getBluetoothAudioDeviceCategory(device.getAddress());
+          if (category == AudioManager.AUDIO_DEVICE_CATEGORY_UNKNOWN) {
+            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+            BluetoothClass bluetoothClass = adapter == null ? null
+                : adapter.getRemoteDevice(device.getAddress()).getBluetoothClass();
+            bluetoothClassIdentifiesHeadphones = bluetoothClass != null
+                && OReality.isBluetoothHeadphoneClass(bluetoothClass.getDeviceClass());
+          }
         }
-        return OReality.mediaEndpointType(device.getType(), device.getInternalType(), category);
+        return OReality.mediaEndpointType(device.getType(), device.getInternalType(), category,
+            bluetoothClassIdentifiesHeadphones);
       }
     } catch (RuntimeException error) {
       Log.w("ShengDolby", "Unable to read media route", error);

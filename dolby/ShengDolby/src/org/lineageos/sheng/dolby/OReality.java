@@ -13,13 +13,25 @@ final class OReality {
   static final UUID SPEAKER = UUID.fromString("4a61ce36-301b-45e6-92a2-96053c60925f");
 
   static int mediaEndpointType(int type, int internalType, int category) {
+    return mediaEndpointType(type, internalType, category, false);
+  }
+
+  static int mediaEndpointType(int type, int internalType, int category,
+      boolean bluetoothClassIdentifiesHeadphones) {
     // Android groups headphones, speakers and unknown classic sinks under A2DP.
     if (type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
         && internalType != AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES
         && !(internalType == AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP
-            && category == AudioManager.AUDIO_DEVICE_CATEGORY_HEADPHONES))
+            && (category == AudioManager.AUDIO_DEVICE_CATEGORY_HEADPHONES
+                || (category == AudioManager.AUDIO_DEVICE_CATEGORY_UNKNOWN
+                    && bluetoothClassIdentifiesHeadphones))))
       return AudioDeviceInfo.TYPE_UNKNOWN;
     return type;
+  }
+
+  static boolean isBluetoothHeadphoneClass(int deviceClass) {
+    return deviceClass == android.bluetooth.BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET
+        || deviceClass == android.bluetooth.BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES;
   }
 
   static UUID forOutput(int type) {
