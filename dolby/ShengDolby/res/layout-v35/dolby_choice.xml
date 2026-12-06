@@ -1,0 +1,12 @@
+<CheckedTextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:minHeight="56dp"
+    android:gravity="center_vertical|start"
+    android:paddingStart="20dp"
+    android:paddingEnd="16dp"
+    android:paddingVertical="8dp"
+    android:textSize="16sp"
+    android:textColor="@color/dolby_choice_text"
+    android:checkMark="?android:attr/listChoiceIndicatorSingle"
+    android:background="@drawable/dolby_choice_background" />

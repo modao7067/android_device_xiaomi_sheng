@@ -2,8 +2,6 @@
 package org.lineageos.sheng.dolby;
 
 import android.animation.ValueAnimator;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
@@ -166,7 +164,7 @@ final class ShengToneControls {
         overlay.setFocusableInTouchMode(true);
         overlay.setClickable(true);
         overlay.setOnTouchListener((view, event) -> true);
-        overlay.setBackgroundColor(resolveColor(android.R.attr.colorBackground, Color.WHITE));
+        overlay.setBackgroundColor(activity.getColor(R.color.dolby_page));
         overlay.setOnApplyWindowInsetsListener((view, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
                 int safeTypes = WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout();
@@ -218,64 +216,23 @@ final class ShengToneControls {
         ScrollView scroll = new ScrollView(activity);
         scroll.setFillViewport(true);
         pageBody.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
-        LinearLayout list = new LinearLayout(activity);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(activity.dp(20), activity.dp(12), activity.dp(20), activity.dp(24));
-        scroll.addView(list);
-        addChoiceRow(list, activity.getString(R.string.custom), bound.preset == -1,
-                0, () -> {
-                    if (!editable()) { closePage(); return; }
-                    boolean selectCustom = bound.preset != -1;
-                    showPage(PAGE_EDITOR);
-                    if (page == PAGE_EDITOR && selectCustom) app.setTonePreset(-1);
-                });
+        LinearLayout list = activity.settingsGroup(scroll);
+        activity.addChoice(list, activity.getString(R.string.custom), bound.preset == -1, true, () -> {
+            if (closing || page != PAGE_STYLES) return;
+            if (!editable()) { closePage(); return; }
+            boolean selectCustom = bound.preset != -1;
+            showPage(PAGE_EDITOR);
+            if (page == PAGE_EDITOR && selectCustom) app.setTonePreset(-1);
+        });
         for (int i = 0; i < bound.presets.length; i++) {
             final int preset = i;
-            addChoiceRow(list, presetName(bound.presets[i]), bound.preset == i, 0, () -> {
+            activity.addChoice(list, presetName(bound.presets[i]), bound.preset == i, true, () -> {
+                if (closing || page != PAGE_STYLES) return;
                 if (!editable()) { closePage(); return; }
                 app.setTonePreset(preset);
                 leaveStyles();
             });
         }
-    }
-
-    private void addChoiceRow(LinearLayout parent, String label, boolean selected,
-            int description, Runnable action) {
-        LinearLayout item = new LinearLayout(activity);
-        item.setGravity(Gravity.CENTER_VERTICAL);
-        item.setPadding(activity.dp(18), activity.dp(12), activity.dp(16), activity.dp(12));
-        item.setBackground(rounded(resolveColor(android.R.attr.colorBackgroundFloating,
-                resolveColor(android.R.attr.colorBackground, Color.WHITE))));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.bottomMargin = activity.dp(10);
-        parent.addView(item, params);
-        LinearLayout labels = new LinearLayout(activity);
-        labels.setOrientation(LinearLayout.VERTICAL);
-        labels.setGravity(Gravity.CENTER_VERTICAL);
-        TextView name = activity.text(label, 17, true);
-        labels.addView(name, new LinearLayout.LayoutParams(-1, -2));
-        if (description != 0) {
-            TextView detail = activity.text(description, 13, false);
-            LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(-1, -2);
-            detailParams.topMargin = activity.dp(3);
-            labels.addView(detail, detailParams);
-        }
-        item.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
-        LinearLayout trailing = new LinearLayout(activity);
-        trailing.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        TextView mark = activity.text(selected ? "✓" : "", 22, true);
-        mark.setGravity(Gravity.CENTER);
-        trailing.addView(mark, new LinearLayout.LayoutParams(activity.dp(40), activity.dp(44)));
-        item.addView(trailing, new LinearLayout.LayoutParams(-2, -2));
-        item.setContentDescription(label + (description == 0 ? "" : ", "
-                + activity.getString(description))
-                + (selected ? ", " + activity.getString(R.string.tone_editor_selected) : ""));
-        item.setClickable(true);
-        item.setFocusable(true);
-        item.setForeground(selectable());
-        item.setOnClickListener(view -> {
-            if (!closing && page == PAGE_STYLES && view.isAttachedToWindow()) action.run();
-        });
     }
 
     private void renderEditor(ShengTone.State state) {
@@ -294,10 +251,9 @@ final class ShengToneControls {
             ScrollView scroll = new ScrollView(activity);
             scroll.setFillViewport(true);
             pageBody.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
-            LinearLayout content = new LinearLayout(activity);
-            content.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout content = activity.settingsGroup(scroll);
+            content.setShowDividers(LinearLayout.SHOW_DIVIDER_NONE);
             content.setPadding(activity.dp(24), activity.dp(12), activity.dp(24), activity.dp(24));
-            scroll.addView(content);
             sliders = new SeekBar[state.frequenciesHz.length];
             values = new TextView[sliders.length];
             for (int band = 0; band < sliders.length; band++) addBand(content, band, state);
@@ -402,23 +358,6 @@ final class ShengToneControls {
             default: return name;
         }
         return activity.getString(resource);
-    }
-
-    private GradientDrawable rounded(int color) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(color);
-        drawable.setCornerRadius(activity.dp(24));
-        return drawable;
-    }
-
-    private int resolveColor(int attr, int fallback) {
-        android.util.TypedValue value = new android.util.TypedValue();
-        activity.getTheme().resolveAttribute(attr, value, true);
-        if (value.resourceId != 0) {
-            try { return activity.getColor(value.resourceId); } catch (RuntimeException ignored) { }
-        }
-        return value.type >= android.util.TypedValue.TYPE_FIRST_COLOR_INT
-                && value.type <= android.util.TypedValue.TYPE_LAST_COLOR_INT ? value.data : fallback;
     }
 
     private void registerBack() {

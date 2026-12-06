@@ -1,0 +1,20 @@
+<resources>
+    <style name="ShengDolbyTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">@color/dolby_accent</item>
+        <item name="android:colorBackground">@color/dolby_page</item>
+        <item name="android:colorBackgroundFloating">@color/dolby_group</item>
+        <item name="android:textColorPrimary">@color/dolby_ink</item>
+        <item name="android:textColorSecondary">@color/dolby_summary</item>
+        <item name="android:windowBackground">@color/dolby_page</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="ShengDolbyDialogTheme" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">@color/dolby_accent</item>
+        <item name="android:colorBackground">@color/dolby_page</item>
+        <item name="android:colorBackgroundFloating">@color/dolby_group</item>
+        <item name="android:textColorPrimary">@color/dolby_ink</item>
+        <item name="android:textColorSecondary">@color/dolby_summary</item>
+        <item name="android:windowBackground">@drawable/dolby_dialog</item>
+    </style>
+</resources>

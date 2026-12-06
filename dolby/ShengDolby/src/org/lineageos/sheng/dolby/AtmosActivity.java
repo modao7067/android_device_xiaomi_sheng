@@ -3,7 +3,6 @@ package org.lineageos.sheng.dolby;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.res.Configuration;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -19,6 +18,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
+import android.widget.CheckedTextView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -51,7 +51,7 @@ public final class AtmosActivity extends Activity {
     private int shownProfile = -1;
     private AlertDialog resetPrompt;
     private ShengToneControls systemTone;
-    private boolean updating, dragging, dark;
+    private boolean updating, dragging;
     private int accent, onAccent, surface, background, secondary, primary, outline, tonal, onTonal;
     private long seen = -1;
     private final Runnable refresh = new Runnable() {
@@ -72,10 +72,6 @@ public final class AtmosActivity extends Activity {
         }
     };
     int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
-    private int color(int attr) {
-        TypedValue value = new TypedValue(); getTheme().resolveAttribute(attr, value, true);
-        return value.resourceId == 0 ? value.data : getColor(value.resourceId);
-    }
     private LinearLayout column() {
         LinearLayout layout = new LinearLayout(this); layout.setOrientation(LinearLayout.VERTICAL); return layout;
     }
@@ -183,26 +179,43 @@ public final class AtmosActivity extends Activity {
         view.setText(label);
         return view;
     }
-    private LinearLayout card(LinearLayout parent) {
-        LinearLayout card = column(); card.setPadding(dp(24), dp(22), dp(24), dp(22));
-        card.setBackground(shape(surface));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2); params.bottomMargin = dp(16);
-        parent.addView(card, params); return card;
+    private LinearLayout section(LinearLayout group) {
+        LinearLayout section = column();
+        group.addView(section);
+        return section;
+    }
+
+    LinearLayout settingsGroup(ScrollView scroll) {
+        LinearLayout center = column();
+        center.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        center.setPadding(dp(16), dp(8), dp(16), dp(20));
+        scroll.addView(center);
+        LinearLayout group = column();
+        group.setBackground(shape(surface));
+        group.setClipToOutline(true);
+        GradientDrawable divider = new GradientDrawable();
+        divider.setColor(getColor(R.color.dolby_line));
+        divider.setSize(1, dp(1));
+        group.setDividerDrawable(divider);
+        group.setDividerPadding(dp(20));
+        group.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
+        int width = getResources().getConfiguration().screenWidthDp;
+        center.addView(group, new LinearLayout.LayoutParams(width >= 752 ? dp(720) : -1, -2));
+        return group;
     }
     @Override public void onCreate(Bundle saved) {
         setTheme(R.style.ShengDolbyTheme);
         super.onCreate(saved);
         controller = (AtmosApplication) ((CompatibilityApplication) getApplication()).controller();
-        dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        accent = color(android.R.attr.colorAccent);
-        primary = color(android.R.attr.textColorPrimary);
-        secondary = color(android.R.attr.textColorSecondary);
-        onAccent = getColor(dark ? android.R.color.system_accent1_800 : android.R.color.system_accent1_0);
-        surface = getColor(dark ? android.R.color.system_neutral1_900 : android.R.color.system_neutral1_100);
-        background = getColor(dark ? android.R.color.system_neutral1_1000 : android.R.color.system_neutral1_50);
-        outline = getColor(dark ? android.R.color.system_neutral2_400 : android.R.color.system_neutral2_500);
-        tonal = getColor(dark ? android.R.color.system_accent1_800 : android.R.color.system_accent1_100);
-        onTonal = getColor(dark ? android.R.color.system_accent1_100 : android.R.color.system_accent1_900);
+        accent = getColor(R.color.dolby_accent);
+        primary = getColor(R.color.dolby_ink);
+        secondary = getColor(R.color.dolby_summary);
+        onAccent = getColor(R.color.dolby_on_accent);
+        surface = getColor(R.color.dolby_group);
+        background = getColor(R.color.dolby_page);
+        outline = getColor(R.color.dolby_outline);
+        tonal = getColor(R.color.dolby_tonal);
+        onTonal = getColor(R.color.dolby_on_tonal);
         LinearLayout root = column(); root.setBackgroundColor(background);
         getWindow().setDecorFitsSystemWindows(false);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -216,27 +229,24 @@ public final class AtmosActivity extends Activity {
         root.addView(toolbar, new LinearLayout.LayoutParams(-1, dp(64)));
         ScrollView scroll = new ScrollView(this); scroll.setFillViewport(true);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        LinearLayout outer = column(); outer.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        outer.setPadding(dp(24), dp(8), dp(24), dp(24)); scroll.addView(outer);
-        int width = getResources().getConfiguration().screenWidthDp;
-        LinearLayout content = column();
-        outer.addView(content, new LinearLayout.LayoutParams(width > 936 ? dp(888) : -1, -2));
-        LinearLayout power = card(content);
+        LinearLayout content = settingsGroup(scroll);
+        LinearLayout power = section(content);
         effectValue = text(R.string.waiting, 14, false);
         detailRow(power, text(R.string.effect_picker_label, 17, true), effectValue, this::showEffects);
         drawSelection(MiSoundAudition.UNKNOWN);
         listenStatus = text(R.string.waiting, 14, false);
-        listenStatus.setPadding(0, dp(12), 0, 0);
+        listenStatus.setPaddingRelative(dp(20), 0, dp(20), dp(12));
         listenStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         power.addView(listenStatus);
-        spatialCard = card(content);
+        spatialCard = section(content);
+        spatialCard.setPaddingRelative(dp(20), 0, dp(20), dp(8));
         spatialSwitch = new MonetSwitch(this, false, accent, onAccent, tonal, outline, colors(primary));
         spatialSwitch.setText(R.string.spatial_title);
         spatialSwitch.setOnClickListener(v -> controller.setSpatialWanted((String) spatialSwitch.getTag(), spatialSwitch.isChecked()));
         spatialStatus = text(R.string.disabled, 14, false);
         spatialCard.addView(spatialSwitch);
         spatialCard.addView(spatialStatus);
-        sceneCard = card(content);
+        sceneCard = section(content);
         sceneLabel = text(R.string.sound_mode, 17, true);
         sceneValue = text(R.string.waiting, 14, false);
         sceneRow = detailRow(sceneCard, sceneLabel, sceneValue, () -> {
@@ -246,20 +256,32 @@ public final class AtmosActivity extends Activity {
             else if (checkedEffect == MiSoundAudition.XIAOMI) showSceneChoices();
         });
         createToneControls(content);
-        tuningCard = card(content);
+        tuningCard = section(content);
         tuningRow = detailRow(tuningCard, text(R.string.sound_tuning, 17, true), null, this::showTuning);
         setContentView(root); update();
     }
 
     LinearLayout detailRow(LinearLayout parent, TextView title, TextView value, Runnable action) {
-        LinearLayout row = new LinearLayout(this);
+        TextView arrow = text(R.string.effect_picker_next, 22, false);
+        Typeface enabledTypeface = title.getTypeface();
+        LinearLayout row = new LinearLayout(this) {
+            @Override public void setEnabled(boolean enabled) {
+                if (enabled == isEnabled()) return;
+                super.setEnabled(enabled);
+                setClickable(enabled);
+                setFocusable(enabled);
+                title.setTextColor(enabled ? primary : secondary);
+                title.setTypeface(enabled ? enabledTypeface : Typeface.DEFAULT);
+                arrow.setVisibility(enabled ? View.VISIBLE : View.GONE);
+            }
+        };
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(68));
+        row.setMinimumHeight(dp(value == null ? 56 : 64));
+        row.setPaddingRelative(dp(20), dp(8), dp(16), dp(8));
         LinearLayout labels = column();
         labels.addView(title);
         if (value != null) labels.addView(value);
         row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView arrow = text(R.string.effect_picker_next, 24, false);
         arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         row.addView(arrow);
         TypedValue ripple = new TypedValue();
@@ -289,9 +311,11 @@ public final class AtmosActivity extends Activity {
         android.app.Dialog sheet = new android.app.Dialog(this, R.style.ShengDolbyTheme);
         tuningPage = sheet;
         LinearLayout tuning = pageContent(sheet, R.string.sound_tuning);
-        tuning.setPadding(dp(20), dp(12), dp(20), dp(20));
+        tuning.setShowDividers(LinearLayout.SHOW_DIVIDER_NONE);
+        tuning.setPadding(dp(20), 0, dp(20), dp(16));
         toneValue = text(R.string.detailed, 14, false);
         toneRow = detailRow(tuning, text(R.string.dolby_tone, 17, true), toneValue, this::showToneDialog);
+        toneRow.setPaddingRelative(0, dp(8), 0, dp(8));
         dialog = new MonetSwitch(this,false,accent,onAccent,surface,outline,colors(primary)); dialog.setText(R.string.dialog_enhancement);
         dialog.setMinHeight(dp(56)); tuning.addView(dialog, new LinearLayout.LayoutParams(-1, -2));
         dialog.setOnCheckedChangeListener((button, enabled) -> { if (!updating) controller.setParameter(StockDms.DIALOG, enabled ? 1 : 0); });
@@ -309,7 +333,7 @@ public final class AtmosActivity extends Activity {
         reset = new Button(this); reset.setText(R.string.reset_profile); reset.setAllCaps(false);
         roundedButton(reset);
         tuning.addView(reset, new LinearLayout.LayoutParams(-1, dp(52)));
-        reset.setOnClickListener(view -> resetPrompt = new AlertDialog.Builder(this).setTitle(R.string.reset_profile)
+        reset.setOnClickListener(view -> resetPrompt = new AlertDialog.Builder(this, R.style.ShengDolbyDialogTheme).setTitle(R.string.reset_profile)
                 .setMessage(R.string.reset_description).setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.reset, (popup, which) -> controller.resetProfile()).show());
         sheet.setOnDismissListener(d -> {
@@ -325,7 +349,7 @@ public final class AtmosActivity extends Activity {
         else tuningPage = null;
     }
     private void createToneControls(LinearLayout content) {
-        LinearLayout eqCard = card(content);
+        LinearLayout eqCard = section(content);
         systemTone = new ShengToneControls(this, eqCard, controller, this::currentTone);
     }
 
@@ -461,27 +485,9 @@ public final class AtmosActivity extends Activity {
         selectionPage = sheet;
         LinearLayout list = pageContent(sheet, title);
         for (int i = 0; i < labels.length; i++) {
-            LinearLayout row = new LinearLayout(this);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(dp(64));
-            row.setPaddingRelative(dp(24), dp(8), dp(24), dp(8));
-            TextView label = text(title, 18, i == selected);
-            label.setText(labels[i]);
-            row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
-            if (i == selected) {
-                TextView tick = text(title, 21, true);
-                tick.setText("✓"); tick.setTextColor(accent);
-                tick.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                row.addView(tick);
-            }
-            row.setSelected(i == selected);
             final int choice = i;
-            if (unavailable != null && unavailable[i]) { row.setEnabled(false); row.setAlpha(.55f); }
-            else {
-                row.setFocusable(true);
-                row.setOnClickListener(v -> { sheet.dismiss(); onChoice.accept(choice); });
-            }
-            list.addView(row);
+            addChoice(list, labels[i], i == selected, unavailable == null || !unavailable[i],
+                    () -> { sheet.dismiss(); onChoice.accept(choice); });
         }
         sheet.setOnDismissListener(d -> {
             if (selectionPage == sheet) selectionPage = null;
@@ -491,6 +497,18 @@ public final class AtmosActivity extends Activity {
             if (effectPicker == sheet) effectPicker = null;
         });
         showPage(sheet);
+    }
+
+    void addChoice(LinearLayout list, String label, boolean checked, boolean enabled, Runnable action) {
+        CheckedTextView row = (CheckedTextView) getLayoutInflater().inflate(R.layout.dolby_choice, list, false);
+        row.setText(label);
+        row.setChecked(checked);
+        row.setEnabled(enabled);
+        if (enabled) {
+            row.setFocusable(true);
+            row.setOnClickListener(v -> { if (v.isAttachedToWindow()) action.run(); });
+        }
+        list.addView(row);
     }
 
     private LinearLayout pageContent(android.app.Dialog sheet, int title) {
@@ -508,13 +526,7 @@ public final class AtmosActivity extends Activity {
         page.addView(header, new LinearLayout.LayoutParams(-1, dp(64)));
         ScrollView scroll = new ScrollView(this);
         page.addView(scroll);
-        LinearLayout center = column();
-        center.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        center.setPadding(dp(20), dp(12), dp(20), dp(12));
-        scroll.addView(center);
-        LinearLayout list = column();
-        list.setBackground(shape(surface));
-        center.addView(list, new LinearLayout.LayoutParams(Math.min(dp(720), getResources().getDisplayMetrics().widthPixels - dp(48)), -2));
+        LinearLayout list = settingsGroup(scroll);
         sheet.setContentView(page);
         return list;
     }

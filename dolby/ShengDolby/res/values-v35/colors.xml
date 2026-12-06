@@ -1,0 +1,12 @@
+<resources>
+    <color name="dolby_page">@android:color/system_surface_light</color>
+    <color name="dolby_group">@android:color/system_surface_container_high_light</color>
+    <color name="dolby_ink">@android:color/system_on_surface_light</color>
+    <color name="dolby_summary">@android:color/system_on_surface_variant_light</color>
+    <color name="dolby_line">@android:color/system_outline_variant_light</color>
+    <color name="dolby_accent">@android:color/system_primary_light</color>
+    <color name="dolby_tonal">@android:color/system_primary_container_light</color>
+    <color name="dolby_on_tonal">@android:color/system_on_primary_container_light</color>
+    <color name="dolby_on_accent">@android:color/system_on_primary_light</color>
+    <color name="dolby_outline">@android:color/system_outline_light</color>
+</resources>
