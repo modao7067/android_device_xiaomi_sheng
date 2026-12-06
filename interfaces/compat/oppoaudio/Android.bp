@@ -29,3 +29,15 @@ cc_library_shared {
     shared_libs: ["libdl"],
     visibility: ["//visibility:private"],
 }
+
+cc_library_shared {
+    name: "libsheng_oreality_speaker_effect",
+    device_specific: true,
+    compile_multilib: "64",
+    relative_install_path: "soundfx",
+    srcs: ["legacy_effect.c", "oreality.c"],
+    cflags: ["-Wall", "-Wextra", "-Werror", "-fvisibility=hidden", "-DSHENG_AUDIOX_DLOPEN", "-DSHENG_OREALITY_SPEAKER"],
+    header_libs: ["libhardware_headers"],
+    shared_libs: ["libdl"],
+    visibility: ["//visibility:private"],
+}

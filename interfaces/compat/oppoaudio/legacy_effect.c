@@ -8,14 +8,23 @@
 enum { BLOCK = SHENG_OREALITY_FRAMES, WORDS = SHENG_OREALITY_SAMPLES };
 static const effect_descriptor_t descriptor = {
     .type = {0x41f6c0f4, 0x5d8f, 0x11ec, 0xbf63, {2, 0x42, 0xac, 0x13, 0, 2}},
+#ifdef SHENG_OREALITY_SPEAKER
+    .uuid = {0x4a61ce36, 0x301b, 0x45e6, 0x92a2, {0x96, 0x05, 0x3c, 0x60, 0x92, 0x5f}},
+    .name = "sheng OReality speaker music",
+#else
     .uuid = {0xfa3eb8d7,
              0xa19d,
              0x49d5,
              0x9ad4,
              {0xb4, 0x1d, 0x34, 0xe0, 0x60, 0x72}},
-    .apiVersion = EFFECT_CONTROL_API_VERSION,
-    .flags = EFFECT_FLAG_TYPE_INSERT,
     .name = "sheng OReality headphone music",
+#endif
+    .apiVersion = EFFECT_CONTROL_API_VERSION,
+    .flags = EFFECT_FLAG_TYPE_INSERT
+#ifdef SHENG_OREALITY_SPEAKER
+            | EFFECT_FLAG_NOT_ELIGIBLE_SUSPEND
+#endif
+    ,
     .implementor = "sheng / OPPO AudioX",
 };
 
@@ -26,6 +35,10 @@ typedef struct {
   sheng_oreality *core;
   enum { IDLE, ACTIVE, DRAIN, FAILED } state;
   int error;
+#ifdef SHENG_OREALITY_SPEAKER
+  pthread_mutex_t commands; // serialize control while the audio mutex is dropped
+  int32_t level; // zero until the application supplies an OEM music level
+#endif
   size_t pos;
   bool received;
   int32_t input[WORDS], ready[WORDS];
@@ -45,9 +58,27 @@ static int read_asset(const char *path, size_t bytes, void **data) {
 }
 
 // Only control commands load tuning, allocate model memory or call the loader.
+#ifdef SHENG_OREALITY_SPEAKER
+static int load_speaker(int32_t level, sheng_oreality **next) {
+  if (level < 1 || level > 5)
+    return -EINVAL;
+  char path[80];
+  snprintf(path, sizeof(path), "/odm/etc/audio/audiox_param/SPK_MUSIC_lvl%d.bin", level);
+  void *tuning = NULL;
+  int rc = read_asset(path, SHENG_OREALITY_HP_BYTES, &tuning);
+  if (!rc)
+    rc = sheng_oreality_open(next, tuning, SHENG_OREALITY_HP_BYTES, NULL, 0);
+  free(tuning);
+  return rc;
+}
+#endif
+
 static int start(Instance *s) {
-  void *hp = NULL, *room = NULL;
   sheng_oreality *next = NULL;
+#ifdef SHENG_OREALITY_SPEAKER
+  int rc = load_speaker(s->level, &next);
+#else
+  void *hp = NULL, *room = NULL;
   int rc = read_asset("/odm/etc/audio/audiox_param/HP_MUSIC.bin",
                       SHENG_OREALITY_HP_BYTES, &hp);
   if (!rc)
@@ -58,6 +89,7 @@ static int start(Instance *s) {
                              SHENG_OREALITY_ROOM_BYTES);
   free(hp);
   free(room);
+#endif
   if (rc)
     return rc;
   rc = sheng_oreality_close(&s->core);
@@ -291,8 +323,82 @@ static int process(effect_handle_t h, audio_buffer_t *in, audio_buffer_t *out) {
   return rc;
 }
 
+#ifdef SHENG_OREALITY_SPEAKER
+static int set_level(Instance *s, int32_t level) {
+  if (level < 1 || level > 5)
+    return -EINVAL;
+  if (s->state == FAILED)
+    return s->error;
+  if (s->state == ACTIVE && level != s->level) {
+    // Build on the command thread while process() continues on the old core.
+    sheng_oreality *next = NULL;
+    pthread_mutex_unlock(&s->lock);
+    int rc = load_speaker(level, &next);
+    pthread_mutex_lock(&s->lock);
+    if (rc)
+      return rc;
+    sheng_oreality *retired = next;
+    if (s->state == ACTIVE) {
+      retired = s->core;
+      s->core = next;
+      // Preserve queued output and partial input. The next complete block
+      // enters the new core, including frames buffered before the switch.
+      s->level = level;
+    } else {
+      rc = s->error; // the old core failed while the next one was loading
+    }
+    pthread_mutex_unlock(&s->lock);
+    int close_rc = sheng_oreality_close(&retired);
+    pthread_mutex_lock(&s->lock);
+    if (close_rc) {
+      s->state = FAILED;
+      return s->error = close_rc;
+    }
+    return rc;
+  }
+  s->level = level;
+  return 0;
+}
+
+// Android AudioEffect uses an aligned int32 key followed by an int32 value.
+static int level_command(Instance *s, bool get, uint32_t size, const void *data,
+                         uint32_t *capacity, void *reply) {
+  effect_param_t header;
+  const size_t key_end = sizeof(header) + sizeof(int32_t);
+  const size_t full = key_end + sizeof(int32_t);
+  if (!data || !reply || !capacity ||
+      (get ? (size != key_end && size != full) : size != full) ||
+      *capacity < (get ? full : sizeof(int32_t)))
+    return -EINVAL;
+  memcpy(&header, data, sizeof(header));
+  if (header.psize != sizeof(int32_t) || header.vsize < sizeof(int32_t) ||
+      (!get && header.vsize != sizeof(int32_t)))
+    return -EINVAL;
+  int32_t key, value, status;
+  memcpy(&key, (const uint8_t *)data + sizeof(header), sizeof(key));
+  if (get) {
+    header.status = key != 0 ? -EINVAL : s->level ? 0 : -ENODATA;
+    header.vsize = header.status ? 0 : sizeof(value);
+    memcpy(reply, &header, sizeof(header));
+    memcpy((uint8_t *)reply + sizeof(header), &key, sizeof(key));
+    if (!header.status)
+      memcpy((uint8_t *)reply + key_end, &s->level, sizeof(value));
+    *capacity = key_end + header.vsize;
+  } else {
+    memcpy(&value, (const uint8_t *)data + key_end, sizeof(value));
+    status = key == 0 ? set_level(s, value) : -EINVAL;
+    memcpy(reply, &status, sizeof(status));
+    *capacity = sizeof(status);
+  }
+  return 0;
+}
+#endif
 static int control(Instance *s, uint32_t cmd, uint32_t size, void *data,
                    uint32_t *capacity, void *reply) {
+#ifdef SHENG_OREALITY_SPEAKER
+  if (cmd == EFFECT_CMD_GET_PARAM || cmd == EFFECT_CMD_SET_PARAM)
+    return level_command(s, cmd == EFFECT_CMD_GET_PARAM, size, data, capacity, reply);
+#endif
   if (cmd == EFFECT_CMD_GET_CONFIG) {
     if (size || !reply || !capacity || *capacity < sizeof(s->config))
       return -EINVAL;
@@ -335,6 +441,9 @@ static int control(Instance *s, uint32_t cmd, uint32_t size, void *data,
     break;
   }
   case EFFECT_CMD_INIT:
+#ifdef SHENG_OREALITY_SPEAKER
+    s->level = 0;
+#endif
     rc = sheng_oreality_close(&s->core);
     defaults(s);
     s->state = IDLE;
@@ -355,9 +464,15 @@ static int command(effect_handle_t h, uint32_t cmd, uint32_t size, void *data,
   if (!h)
     return -EINVAL;
   Instance *s = (Instance *)h;
+#ifdef SHENG_OREALITY_SPEAKER
+  pthread_mutex_lock(&s->commands);
+#endif
   pthread_mutex_lock(&s->lock);
   int rc = control(s, cmd, size, data, capacity, reply);
   pthread_mutex_unlock(&s->lock);
+#ifdef SHENG_OREALITY_SPEAKER
+  pthread_mutex_unlock(&s->commands);
+#endif
   return rc;
 }
 static int describe(effect_handle_t h, effect_descriptor_t *out) {
@@ -395,6 +510,14 @@ static int create(const effect_uuid_t *uuid, int32_t session, int32_t io,
     free(s);
     return -rc;
   }
+#ifdef SHENG_OREALITY_SPEAKER
+  rc = pthread_mutex_init(&s->commands, NULL);
+  if (rc) {
+    pthread_mutex_destroy(&s->lock);
+    free(s);
+    return -rc;
+  }
+#endif
   defaults(s);
   s->ops = &ops;
   *handle = &s->ops;
@@ -406,6 +529,9 @@ static int release(effect_handle_t h) {
   // The factory has quiesced process/command before releasing this handle.
   Instance *s = (Instance *)h;
   int rc = sheng_oreality_close(&s->core);
+#ifdef SHENG_OREALITY_SPEAKER
+  pthread_mutex_destroy(&s->commands);
+#endif
   pthread_mutex_destroy(&s->lock);
   free(s);
   return rc;

@@ -165,6 +165,14 @@ PRODUCT_PACKAGES += \
 # Stock sheng MiSound and its private VNDK 33 message ABI.
 PRODUCT_PACKAGES += libsheng_misoundfx
 
+# OReality speaker insert and volume-dependent music tuning.
+PRODUCT_PACKAGES += libsheng_oreality_speaker_effect \
+    sheng_oppo_speaker_music_1 \
+    sheng_oppo_speaker_music_2 \
+    sheng_oppo_speaker_music_3 \
+    sheng_oppo_speaker_music_4 \
+    sheng_oppo_speaker_music_5
+
 # OReality headphone playback and its stock AudioX tuning.
 PRODUCT_PACKAGES += \
     libsheng_oreality_effect \

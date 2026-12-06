@@ -47,3 +47,43 @@ prebuilt_etc {
     filename_from_src: true,
     sub_dir: "spatializer",
 }
+
+prebuilt_etc {
+    name: "sheng_oppo_speaker_music_1",
+    device_specific: true,
+    src: "SPK_MUSIC_lvl1.bin",
+    filename_from_src: true,
+    sub_dir: "audio/audiox_param",
+}
+
+prebuilt_etc {
+    name: "sheng_oppo_speaker_music_2",
+    device_specific: true,
+    src: "SPK_MUSIC_lvl2.bin",
+    filename_from_src: true,
+    sub_dir: "audio/audiox_param",
+}
+
+prebuilt_etc {
+    name: "sheng_oppo_speaker_music_3",
+    device_specific: true,
+    src: "SPK_MUSIC_lvl3.bin",
+    filename_from_src: true,
+    sub_dir: "audio/audiox_param",
+}
+
+prebuilt_etc {
+    name: "sheng_oppo_speaker_music_4",
+    device_specific: true,
+    src: "SPK_MUSIC_lvl4.bin",
+    filename_from_src: true,
+    sub_dir: "audio/audiox_param",
+}
+
+prebuilt_etc {
+    name: "sheng_oppo_speaker_music_5",
+    device_specific: true,
+    src: "SPK_MUSIC_lvl5.bin",
+    filename_from_src: true,
+    sub_dir: "audio/audiox_param",
+}
