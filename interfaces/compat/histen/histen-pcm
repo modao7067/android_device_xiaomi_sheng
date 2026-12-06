@@ -1,0 +1,5 @@
+#!/system/bin/sh
+set -eu
+cd "$(dirname "$0")"
+export LD_LIBRARY_PATH=./lib
+exec ./render --stream
