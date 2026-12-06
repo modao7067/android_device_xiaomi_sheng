@@ -1,7 +1,7 @@
 {
   "scope": "AELI arm64 local cross-build and QEMU legacy ABI replay",
-  "run": "/root/sheng-pixelos/android/device/xiaomi/sheng/interfaces/compat/oppospatial/aeli/out.k0jhMDV1",
-  "library_sha256": "2462d9838aec42b63452c6bb6395bff556d71a1b74f890f024508249de1fca24",
+  "run": "/root/sheng-pixelos/android/device/xiaomi/sheng/interfaces/compat/oppospatial/aeli/out.wi0XIYA4",
+  "library_sha256": "1135d6bd3dd8ddb1a2cb0e0459e8ff269bee0716a98b73043d9b064d4cc2a430",
   "pcm_base": "e19482c8d1fefb32090b986ed46905d50437453d",
   "donor_comparison_base": "a3b0dc5a03f632a0c542492bd0eb751e6e262f78",
   "cases": [
@@ -58,13 +58,13 @@
     "Device speaker playback, active output routing and acoustic positions",
     "Real-time scheduling and callback deadlines"
   ],
-  "replay_sha256": "7d453ee04dcf5a3e921e5d923bc1de13e75a8aa87e1c2128b1676d3ae03b3d2e",
+  "replay_sha256": "0e6b2143491cdf91895e8e28356bd427cafe5990ff5461c79657ab5590bbad66",
   "command": "bash verify.sh ../out.mapping.of5uGlto",
   "lifecycle": [
     "Fresh output-stage instance with no inherited tuning; WRITE: ENABLE, LEVEL, tuning; ACCUMULATE: LEVEL, tuning, ENABLE; same-buffer WRITE: tuning, ENABLE, LEVEL",
     "Pending GET_PARAM LEVEL=NONE and process=-ENODATA with untouched output; disable cancels pending enable",
     "Private command rejected; invalid length, cap, bank, index and non-finite gain rejected; prior tuning invalidated",
-    "Combined speaker/headphone route and conflicting packed track masks invalidate tuning; Bluetooth rejected",
+    "Mixed speaker/headphone route invalidates tuning and metadata. Multitrack maximum drives the PCM cap. Bluetooth rejected.",
     "RESET reopens active stream; repeating tuning and valid PCM configuration preserves sample history; LEVEL NONE then DISABLE drains 480 frames"
   ],
   "user_reported_physical_replay": {
@@ -74,5 +74,7 @@
     "library_sha256": "dce0a64d9fede4d9a0a70d6c5179784aa460c549ef9ab5e82facbf7a2cfadc3f",
     "replay_sha256": "d3ebc2d93e0eb62dbc6510905cd623edde8c8a4bb14777876b00ec0c1b982144",
     "result": "Mainline reports 12/12 final PCM comparisons and restored system mounts. Earlier build used the proprietary command."
-  }
+  },
+  "physical_factory": "Mainline reports 1ee2800 created and queried alongside Dolby in the real default HIDL factory. Later builds tested offline.",
+  "track_metadata": "c17 b65ff62 plus local Threads.cpp/Effects.cpp. Count-free vector; missing, explicit empty, zero/reserved, truncated, mixed tracks, cap changes, same-cap updates, NONE/DISABLE and recovery. 5.1/cap2 test zero-pads lanes beyond stereo and compares donor output."
 }

@@ -48,6 +48,13 @@ static int tuning(const struct sheng_spatial_tuning *t, unsigned size) {
   memcpy(buf + 4, t, size);
   return status(EFFECT_CMD_SET_PARAM, buf, 16 + size);
 }
+static int tracks(const uint32_t *masks, unsigned count) {
+  uint32_t frame[8] = {0, 4, 4 * count, SPATIALIZER_PARAM_INPUT_CHANNEL_MASK};
+  CHECK(count <= 4);
+  if (count)
+    memcpy(frame + 4, masks, 4 * count);
+  return status(EFFECT_CMD_SET_PARAM, frame, 16 + 4 * count);
+}
 static void pending(void) {
   float in[12] = {}, out[2] = {11, -11};
   audio_buffer_t a = {.frameCount = 1, .f32 = in},
@@ -120,6 +127,10 @@ int main(int argc, char **argv) {
     tune.index = strtoul(argv[6], NULL, 10);
     tune.db = strtof(argv[7], NULL);
   }
+  unsigned request = tune.cap;
+  uint32_t track = (uint32_t[]){
+      [2] = 3, [4] = 0x33, [6] = 0x3f, [8] = 0x63f, [12] = 0x2d63f}[request];
+  tune.cap = 0;
   CHECK(tuning(&tune, sizeof(tune)) == -ENOTSUP);
   CHECK(status(EFFECT_CMD_ENABLE, NULL, 0) == -ENOTSUP);
   CHECK(!route(AUDIO_DEVICE_OUT_SPEAKER));
@@ -134,9 +145,11 @@ int main(int argc, char **argv) {
   CHECK(!tuning(&tune, sizeof(tune)));
   pending();
   CHECK(!status(EFFECT_CMD_ENABLE, NULL, 0));
+  pending();
+  CHECK(!tracks(&track, 1));
   query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){1}, 1);
   const struct sheng_spatial_tuning invalid[] = {
-      {0, 8, -9, 1}, {2, 7, -9, 1}, {2, 8, NAN, 1},
+      {3, 8, -9, 1}, {2, 7, -9, 1}, {2, 8, NAN, 1},
       {2, 8, -9, 2}, {2, 16, 0, 1}, {6, 8, -18, 1}};
   for (unsigned i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
     CHECK(tuning(&invalid[i], sizeof(tune)) == -ENOTSUP);
@@ -156,16 +169,16 @@ int main(int argc, char **argv) {
   CHECK(!route(AUDIO_DEVICE_OUT_SPEAKER));
   pending();
   CHECK(!tuning(&tune, sizeof(tune)));
-  uint32_t tracks[] = {0,    4,   8, SPATIALIZER_PARAM_INPUT_CHANNEL_MASK,
-                       mask, 0x33};
-  CHECK(status(EFFECT_CMD_SET_PARAM, tracks, sizeof(tracks)) == -ENOTSUP);
+  CHECK(!tracks((uint32_t[]){3, track, 3}, 3));
+  query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){1}, 1);
+  CHECK(tracks(NULL, 0) == -EINVAL);
   pending();
-  CHECK(!status(EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg)));
-  CHECK(tuning(&tune, sizeof(tune)) == -ENOTSUP);
-  tracks[5] = mask;
-  CHECK(!status(EFFECT_CMD_SET_PARAM, tracks, sizeof(tracks)));
+  CHECK(tracks((uint32_t[]){0, 0xc0000000}, 2) == -ENOTSUP);
   pending();
-  CHECK(!tuning(&tune, sizeof(tune)));
+  uint32_t malformed[] = {0, 4, 8, SPATIALIZER_PARAM_INPUT_CHANNEL_MASK, 3};
+  CHECK(status(EFFECT_CMD_SET_PARAM, malformed, sizeof(malformed)) == -EINVAL);
+  CHECK(!tracks((uint32_t[]){3, 0x3f, 0x2d63f}, 3) || tune.index != 8);
+  CHECK(!tracks((uint32_t[]){3, track, 3}, 3));
   CHECK(!(*h)->command(h, EFFECT_CMD_RESET, 0, NULL, NULL, NULL));
   query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){1}, 1);
   // Reattach creates a new instance, even when the output handle is reused.
@@ -174,6 +187,7 @@ int main(int argc, char **argv) {
   CHECK(!status(EFFECT_CMD_INIT, NULL, 0));
   CHECK(!status(EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg)));
   CHECK(!route(AUDIO_DEVICE_OUT_SPEAKER));
+  CHECK(!tracks((uint32_t[]){3, track}, 2));
   if (add) {
     CHECK(!level(1));
     CHECK(!tuning(&tune, sizeof(tune)));
@@ -210,12 +224,14 @@ int main(int argc, char **argv) {
       v = 0;
     else if (block == width + 2)
       v = edges[(ch + frame) % 10];
-    input[i] = v;
+    input[i] = mask == 0x3f && request == 2 && ch >= 2 ? 0.f : v;
   }
   const unsigned chunks[] = {17, 463, 721, 103, 97};
   size_t pos = 0, step = 0;
   float buf[721 * 12], dest[721 * 2];
   while (pos < total) {
+    if (step == 5)
+      CHECK(!tracks((uint32_t[]){0x80000003, 0x40000000u | request}, 2));
     if (step == 7)
       CHECK(!status(EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg)));
     if (step == 4)
@@ -249,6 +265,9 @@ int main(int argc, char **argv) {
   CHECK((*h)->process(h, &a, &b) == -ENODATA);
   CHECK(!status(EFFECT_CMD_ENABLE, NULL, 0));
   CHECK(!level(1));
+  pending();
+  CHECK(!tracks(&track, 1));
+  query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){1}, 1);
   CHECK(route(AUDIO_DEVICE_OUT_BLUETOOTH_A2DP) == -ENOTSUP);
   CHECK((*h)->process(h, &a, &b) == -ENODATA);
   free(input);
@@ -259,6 +278,6 @@ int main(int argc, char **argv) {
   CHECK(!dlclose(so));
   printf(
       "PASS mask=%#x mode=%s frames=%zu buffered=480 cap=%u index=%u db=%.0f\n",
-      mask, argv[4], frames, tune.cap, tune.index, tune.db);
+      mask, argv[4], frames, request, tune.index, tune.db);
   return 0;
 }

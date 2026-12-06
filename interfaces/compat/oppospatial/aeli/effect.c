@@ -27,31 +27,41 @@ typedef struct {
   pthread_mutex_t lock;
   effect_config_t config;
   struct sheng_spatial_tuning tuning;
-  uint32_t device, trackMask;
+  uint32_t device, trackMax;
   uint8_t level;
-  bool configured, tuned, enabled, draining, haveTrackMasks;
+  bool configured, tuned, enabled, draining;
   sheng_spatial_pcm_stream *stream;
   float scratch[SPK_OUTPUT];
 } Instance;
 
 static bool speaker_configured(const Instance *s) {
-  return s->configured && s->device == AUDIO_DEVICE_OUT_SPEAKER &&
-         (!s->haveTrackMasks || s->trackMask == s->config.inputCfg.channels);
+  return s->configured && s->device == AUDIO_DEVICE_OUT_SPEAKER;
 }
 static int close_stream(Instance *s) {
   s->draining = false;
   int rc = sheng_spatial_pcm_stream_close(&s->stream);
   return rc > 0 ? -EIO : rc;
 }
+static unsigned effective_cap(const Instance *s) {
+  unsigned width =
+      s->configured ? __builtin_popcount(s->config.inputCfg.channels) : 0;
+  return width < s->trackMax ? width : s->trackMax;
+}
+static bool known_cap(unsigned cap) {
+  return cap == 2 || cap == 4 || cap == 6 || cap == 8 || cap == 12;
+}
 static int open_if_ready(Instance *s) {
-  if (!s->enabled || !s->level || !s->tuned || s->stream)
+  unsigned cap = effective_cap(s);
+  if (!s->enabled || !s->level || !s->tuned || !cap || s->stream)
     return 0;
-  if (!speaker_configured(s))
+  if (!speaker_configured(s) || !known_cap(cap) ||
+      (s->tuning.cap && s->tuning.cap != s->trackMax) ||
+      (s->tuning.index != 8 && cap != 6))
     return -ENOTSUP;
   int rc = sheng_spatial_pcm_stream_open(
       &s->stream, "/odm/etc/spatializer", 48000, s->config.inputCfg.channels,
-      s->config.outputCfg.channels, s->tuning.cap, s->tuning.index,
-      s->tuning.db, s->tuning.bank);
+      s->config.outputCfg.channels, cap, s->tuning.index, s->tuning.db,
+      s->tuning.bank);
   return rc > 0 ? -EIO : rc;
 }
 static int enable(Instance *s) {
@@ -94,6 +104,8 @@ static int configure(Instance *s, const effect_config_t *cfg) {
   bool valid = valid_config(cfg);
   if (!valid || !s->configured ||
       s->config.inputCfg.channels != cfg->inputCfg.channels) {
+    if (s->configured || !valid)
+      s->trackMax = 0;
     s->configured = false;
     int rc = forget_tuning(s);
     if (rc)
@@ -235,12 +247,12 @@ static int set_tuning(Instance *s, const uint8_t *value, size_t size) {
     return -EINVAL;
   }
   memcpy(&t, value, sizeof(t));
-  bool knownCap =
-      t.cap == 2 || t.cap == 4 || t.cap == 6 || t.cap == 8 || t.cap == 12;
+  bool knownCap = !t.cap || known_cap(t.cap);
   // Only tuples compared against the stationary donor in mapping/check_pcm.py.
   bool normal = t.index == 8 && t.db == -9.f;
   bool endpoint =
-      s->config.inputCfg.channels == AUDIO_CHANNEL_OUT_7POINT1 && t.cap == 6 &&
+      s->config.inputCfg.channels == AUDIO_CHANNEL_OUT_7POINT1 &&
+      (!t.cap || t.cap == 6) &&
       ((t.index == 0 && t.db == -18.f) || (t.index == 16 && t.db == 0.f));
   if (!knownCap || t.bank != 1 || !(normal || endpoint)) {
     forget_tuning(s);
@@ -255,6 +267,44 @@ static int set_tuning(Instance *s, const uint8_t *value, size_t size) {
   }
   return open_if_ready(s);
 }
+// c17 PlaybackThreadExtImpl::setChannelCount (0x9be58) reduces native masks.
+static unsigned track_channels(uint32_t mask) {
+  switch (mask >> 30) {
+  case 0:
+    return __builtin_popcount(mask & 0x33ffffffu);
+  case 1:
+    return mask & 0xffu;
+  case 2:
+    return __builtin_popcount(mask & 0x3fffffffu);
+  default:
+    return 0;
+  }
+}
+static int set_tracks(Instance *s, const uint8_t *values, size_t bytes) {
+  unsigned previous = effective_cap(s), maximum = 0;
+  if (bytes % sizeof(uint32_t) == 0) {
+    for (size_t offset = 0; offset < bytes; offset += sizeof(uint32_t)) {
+      uint32_t mask;
+      memcpy(&mask, values + offset, sizeof(mask));
+      unsigned count = track_channels(mask);
+      if (count > maximum)
+        maximum = count;
+    }
+  }
+  s->trackMax = maximum;
+  unsigned cap = effective_cap(s);
+  if (!maximum || cap != previous ||
+      (s->tuned && s->tuning.cap && s->tuning.cap != maximum)) {
+    int rc = close_stream(s);
+    if (rc)
+      return rc;
+  }
+  if (!bytes || bytes % sizeof(uint32_t))
+    return -EINVAL;
+  if (!maximum || (s->configured && !known_cap(cap)))
+    return -ENOTSUP;
+  return open_if_ready(s);
+}
 static int set_param(Instance *s, uint32_t size, const effect_param_t *p) {
   size_t header = sizeof(*p) + 4;
   if (!p || size < header || p->psize != 4)
@@ -264,6 +314,8 @@ static int set_param(Instance *s, uint32_t size, const effect_param_t *p) {
   if (p->vsize != size - header) {
     if (key == SHENG_SPATIAL_PARAM_TUNING)
       forget_tuning(s);
+    if (key == SPATIALIZER_PARAM_INPUT_CHANNEL_MASK)
+      set_tracks(s, NULL, 0);
     return -EINVAL;
   }
   const uint8_t *v = (const uint8_t *)p->data + 4;
@@ -272,30 +324,15 @@ static int set_param(Instance *s, uint32_t size, const effect_param_t *p) {
   if (key == SPATIALIZER_PARAM_LEVEL) {
     if (p->vsize != 1 || *v > SPATIALIZATION_LEVEL_MULTICHANNEL)
       return -EINVAL;
+    if (!*v)
+      s->trackMax = 0; // AudioFlinger omits empty metadata vectors.
+    if (*v && !s->level && s->stream && !s->draining)
+      close_stream(s);
     s->level = *v;
     return open_if_ready(s);
   }
   if (key == SPATIALIZER_PARAM_INPUT_CHANNEL_MASK) {
-    s->haveTrackMasks = true;
-    s->trackMask = 0;
-    if (!p->vsize || p->vsize % 4) {
-      forget_tuning(s);
-      return -EINVAL;
-    }
-    memcpy(&s->trackMask, v, 4);
-    for (size_t i = 4; i < p->vsize; i += 4) {
-      uint32_t mask;
-      memcpy(&mask, v + i, 4);
-      if (mask != s->trackMask) {
-        s->trackMask = 0;
-        break;
-      }
-    }
-    if (!s->configured || s->trackMask != s->config.inputCfg.channels) {
-      forget_tuning(s);
-      return -ENOTSUP;
-    }
-    return 0;
+    return set_tracks(s, v, p->vsize);
   }
   return -ENOTSUP;
 }
@@ -308,6 +345,7 @@ static int dispatch(Instance *s, uint32_t op, uint32_t size, void *p,
       return -EINVAL;
     memcpy(&s->device, p, 4);
     if (s->device != AUDIO_DEVICE_OUT_SPEAKER) {
+      s->trackMax = 0;
       forget_tuning(s);
       return -ENOTSUP;
     }
@@ -337,7 +375,8 @@ static int dispatch(Instance *s, uint32_t op, uint32_t size, void *p,
       return -EINVAL;
     rc = close_stream(s);
     s->enabled = false;
-    s->configured = s->tuned = s->haveTrackMasks = false;
+    s->configured = s->tuned = false;
+    s->trackMax = 0;
     s->level = 0;
     s->device = 0;
     break;
@@ -356,6 +395,7 @@ static int dispatch(Instance *s, uint32_t op, uint32_t size, void *p,
     rc = s->enabled ? 0 : -ENODATA;
     s->draining |= s->enabled && s->stream != NULL;
     s->enabled = false;
+    s->trackMax = 0;
     break;
   default:
     return -ENOTSUP;
