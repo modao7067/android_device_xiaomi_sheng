@@ -14,6 +14,16 @@ struct sheng_spatial_tuning {
   uint32_t bank;
 };
 
+// GET returns the current tuning intent. SET accepts only DRY on this instance.
+#define SHENG_SPATIAL_PARAM_RENDER_MODE 0x53485004
+#define SHENG_RENDER_DRY 1u
+#define SHENG_RENDER_TUNED 2u
+struct sheng_render_mode {
+  uint32_t version, mode;
+  uint64_t instance_id;
+};
+_Static_assert(sizeof(struct sheng_render_mode) == 16, "render mode wire size");
+
 #define SHENG_SPATIAL_PARAM_STATUS 0x53485002
 #define SHENG_STATUS_ACTIVE 1u
 #define SHENG_STATUS_DRAINING 2u

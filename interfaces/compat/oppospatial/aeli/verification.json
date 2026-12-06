@@ -1,7 +1,7 @@
 {
   "scope": "AELI arm64 local cross-build and QEMU legacy ABI replay",
-  "run": "/root/sheng-pixelos/android/device/xiaomi/sheng/interfaces/compat/oppospatial/aeli/out.fjXUpkV7",
-  "library_sha256": "b452f10243f523571f7f72440712904c349139c08e1faf94d7386824b66113f6",
+  "run": "/root/sheng-pixelos/android/device/xiaomi/sheng/interfaces/compat/oppospatial/aeli/out.Qya1XbEu",
+  "library_sha256": "653b5ddae627f9ad11a953115987449344c0fe5e8a4b0f6714c716335c740d36",
   "pcm_base": "e19482c8d1fefb32090b986ed46905d50437453d",
   "donor_comparison_base": "a3b0dc5a03f632a0c542492bd0eb751e6e262f78",
   "cases": [
@@ -124,11 +124,11 @@
     "Device speaker playback, active output routing and acoustic positions",
     "Real-time scheduling and callback deadlines"
   ],
-  "replay_sha256": "774348c08eb5f3a6637cceb9f07da5e77e2f397ef5f0048c5c3499f0d6ef531f",
+  "replay_sha256": "6ee9904e41e31dbc1333ab804e1a0313a777e08f940da31b3f21b72630b3ac71",
   "command": "bash verify.sh ../out.mapping.of5uGlto ../out.mapping.JMFw5mrq",
   "lifecycle": [
     "Fresh output-stage instance with no inherited tuning; WRITE: ENABLE, LEVEL, tuning; ACCUMULATE: LEVEL, tuning, ENABLE; same-buffer WRITE: tuning, ENABLE, LEVEL",
-    "Pending GET_PARAM LEVEL=NONE and process=-ENODATA with untouched output; disable cancels pending enable",
+    "Pending LEVEL=NONE. Enabled configured instances fold dry; DISABLE finishes with -ENODATA after the optional wet tail.",
     "Private command rejected; invalid length, cap, bank, index and non-finite gain rejected; prior tuning invalidated",
     "Mixed speaker/headphone route invalidates tuning and metadata. Multitrack maximum drives the PCM cap. Bluetooth rejected.",
     "RESET reopens active stream; repeating tuning and valid PCM configuration preserves sample history; LEVEL NONE then DISABLE drains 480 frames"
@@ -184,6 +184,33 @@
       ],
       "last_process_error": 0,
       "interpretation": "First tuning got -95 with no output device. Later successful 5.1 playback. HAL dump for effect 59 and multiple DUMP invalid-argument messages match the reproduced optional command. Historical status did not retain an opcode or effect handle mapping for every error."
+    }
+  },
+  "dry_path": {
+    "key": "0x53485004",
+    "version": 1,
+    "bytes": 16,
+    "modes": {
+      "1": "DRY",
+      "2": "TUNED"
+    },
+    "command": "bash verify.sh ../out.mapping.of5uGlto ../out.mapping.JMFw5mrq",
+    "log_sha256": "7841a004cb6783c273f1825c7d9dfa60b5b7ec69305911c09966bf8072c8d2df",
+    "input_checksums_sha256": "c5330745999aeb3bd58186849b1c27ea0f98e89b79a3eb769c486beaed2d366a",
+    "pcm_stream_c_sha256": "7805f74ffdded614ce605cfab90f800660e204223266ac1d6437284223ea66d8",
+    "vendor_libaudioutils_fastmath_a_sha256": "9444d32d8a7c5260bfe1e449d8a4d8ac47867e79663bce993a1f51e619dc4a0b",
+    "coverage": [
+      "Initial enabled dry before route indication, active wet to idempotent clear and wet reacquisition",
+      "All four advertised mixer masks, each individual position, WRITE and ACCUMULATE, separate and exact in-place",
+      "Guard-page terminated input and stereo output; partial overlaps, overflow and frame count rejection",
+      "Same-instance readback; malformed mode, size, version and stale instance rejected",
+      "Concurrent processing and repeated clear with observed lock contention, continuous dry samples",
+      "All 84 prior wet PCM comparisons passed"
+    ],
+    "build_recovery": {
+      "out.Vn5xH0PA/run.log": "Placed libc++ headers before C headers in the replay compiler arguments.",
+      "out.NZG3z4V3/run.log": "LLVM 22.0.1 cannot link the LLVM 22.0.2 vendor bitcode archive. Final replay uses clang-r596125 and the existing vendor archive.",
+      "out.4wkl8np4/run.log": "Updated the old assertion expecting ENABLE rejection before SET_DEVICE to verify actual dry PCM before the speaker indication."
     }
   }
 }

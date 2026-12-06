@@ -3,10 +3,14 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <math.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <system/audio_effects/effect_spatializer.h>
+#include <unistd.h>
 
 #define CHECK(e)                                                               \
   do {                                                                         \
@@ -80,18 +84,133 @@ static struct sheng_spatial_diagnostics diagnostics(void) {
   return diag;
 }
 static void pending(void) {
-  float in[12] = {1.f}, out[2] = {11, -11};
+  float in[12] = {0.25f}, out[2] = {0.5f, -0.5f};
   audio_buffer_t a = {.frameCount = 1, .f32 = in},
                  b = {.frameCount = 1, .f32 = out};
   struct sheng_spatial_status before = snapshot();
-  CHECK((*h)->process(h, &a, &b) == -ENODATA);
+  struct sheng_spatial_diagnostics diag = diagnostics();
+  bool enabled = diag.state_flags & SHENG_DIAG_ENABLE_REQUESTED;
+  bool add = diag.output.access == EFFECT_BUFFER_ACCESS_ACCUMULATE;
+  CHECK((*h)->process(h, &a, &b) == (enabled ? 0 : -ENODATA));
   struct sheng_spatial_status after = snapshot();
   CHECK(before.wet_frames == after.wet_frames &&
         before.input_signal_callbacks == after.input_signal_callbacks &&
         before.output_signal_callbacks == after.output_signal_callbacks &&
         !(after.flags & SHENG_STATUS_ACTIVE));
-  CHECK(out[0] == 11 && out[1] == -11);
+  CHECK(out[0] == (!enabled ? 0.5f : add ? 0.75f : 0.25f));
+  CHECK(out[1] == (!enabled || add ? -0.5f : 0.f));
   query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){0}, 1);
+}
+static int set_mode(struct sheng_render_mode mode) {
+  uint32_t req[8] = {0, 4, sizeof(mode), SHENG_SPATIAL_PARAM_RENDER_MODE};
+  memcpy(req + 4, &mode, sizeof(mode));
+  return status(EFFECT_CMD_SET_PARAM, req, sizeof(req));
+}
+
+// One tagged impulse per position in each accepted mixer layout. Include both
+// exact alias and separate buffers with the same WRITE or ACCUMULATE contract.
+static void check_dry_pcm(unsigned width, bool add) {
+  static const float weights[12][2] = {
+      {1, 0},         {0, 1},         {M_SQRT1_2, M_SQRT1_2}, {.5f, .5f},
+      {M_SQRT1_2, 0}, {0, M_SQRT1_2}, {M_SQRT1_2, 0},         {0, M_SQRT1_2},
+      {1, 0},         {0, 1},         {M_SQRT1_2, 0},         {0, M_SQRT1_2}};
+  const struct sheng_spatial_status before = snapshot();
+  CHECK(!before.stream_cap && !before.flags);
+  for (unsigned alias = 0; alias <= 1; ++alias) {
+    float input[12 * 12 + 2], separate[2 * 12 + 2], original[12 * 12 + 2];
+    for (size_t i = 0; i < sizeof(input) / sizeof(float); ++i)
+      input[i] = 3.f;
+    for (size_t i = 0; i < sizeof(separate) / sizeof(float); ++i)
+      separate[i] = .125f;
+    float *src = input + 1, *dst = alias ? src : separate + 1;
+    memset(src, 0, width * width * sizeof(float));
+    for (unsigned i = 0; i < width; ++i)
+      src[i * width + i] = .25f;
+    memcpy(original, input, sizeof(input));
+    float expected[24];
+    for (unsigned i = 0; i < width; ++i)
+      for (unsigned ch = 0; ch < 2; ++ch)
+        expected[2 * i + ch] =
+            .25f * weights[i][ch] + (add ? dst[2 * i + ch] : 0.f);
+    audio_buffer_t in = {.frameCount = width, .f32 = src},
+                   out = {.frameCount = width, .f32 = dst};
+    CHECK(!(*h)->process(h, &in, &out));
+    for (unsigned i = 0; i < width * 2; ++i)
+      CHECK(fabsf(dst[i] - expected[i]) < 1e-6f);
+    if (alias) {
+      CHECK(input[0] == original[0]);
+      size_t end = 1 + 2 * width;
+      CHECK(!memcmp(input + end, original + end,
+                    sizeof(input) - end * sizeof(float)));
+    } else {
+      CHECK(!memcmp(input, original, sizeof(input)) && separate[0] == .125f &&
+            separate[2 * width + 1] == .125f);
+    }
+    out.f32 = src + 1;
+    CHECK((*h)->process(h, &in, &out) == -EINVAL);
+    out.f32 = src - 1;
+    CHECK((*h)->process(h, &in, &out) == -EINVAL);
+    out.f32 = dst;
+    out.frameCount = width - 1;
+    CHECK((*h)->process(h, &in, &out) == -EINVAL);
+    out.frameCount = in.frameCount = SIZE_MAX;
+    CHECK((*h)->process(h, &in, &out) == -EINVAL);
+  }
+  struct sheng_spatial_status after = snapshot();
+  CHECK(after.wet_frames == before.wet_frames &&
+        after.input_signal_callbacks == before.input_signal_callbacks &&
+        after.output_signal_callbacks == before.output_signal_callbacks);
+}
+
+// Put the last readable input and output samples against inaccessible pages.
+static void check_buffer_ends(unsigned width, bool add) {
+  size_t page = sysconf(_SC_PAGESIZE);
+  char *mem = mmap(NULL, page * 4, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  CHECK(mem != MAP_FAILED && !mprotect(mem + page, page, PROT_NONE) &&
+        !mprotect(mem + 3 * page, page, PROT_NONE));
+  const size_t frames = 37;
+  float *src = (float *)(mem + page) - frames * width;
+  float *dst = (float *)(mem + 3 * page) - frames * 2;
+  for (size_t i = 0; i < frames; ++i) {
+    src[i * width] = .375f;
+    src[i * width + 1] = -.25f;
+    dst[2 * i] = dst[2 * i + 1] = .125f;
+  }
+  audio_buffer_t in = {.frameCount = frames, .f32 = src},
+                 out = {.frameCount = frames, .f32 = dst};
+  CHECK(!(*h)->process(h, &in, &out));
+  for (size_t i = 0; i < frames; ++i)
+    CHECK(dst[2 * i] == (add ? .5f : .375f) &&
+          dst[2 * i + 1] == (add ? -.125f : -.25f));
+  CHECK(!munmap(mem, 4 * page));
+}
+
+static atomic_bool stop_control;
+static void *repeat_clear(void *arg) {
+  while (!atomic_load(&stop_control))
+    CHECK(!set_mode(*(struct sheng_render_mode *)arg));
+  return NULL;
+}
+
+static void check_concurrent_clear(struct sheng_render_mode dry) {
+  pthread_t control;
+  float src[6] = {.25f, -.125f}, dst[2];
+  audio_buffer_t in = {.frameCount = 1, .f32 = src},
+                 out = {.frameCount = 1, .f32 = dst};
+  uint32_t before = snapshot().busy_callbacks;
+  CHECK(!pthread_create(&control, NULL, repeat_clear, &dry));
+  unsigned n = 0;
+  do {
+    for (unsigned i = 0; i < 512; ++i) {
+      dst[0] = dst[1] = 0;
+      CHECK(!(*h)->process(h, &in, &out) && dst[0] == src[0] &&
+            dst[1] == src[1]);
+    }
+  } while (++n < 1024 && snapshot().busy_callbacks == before);
+  atomic_store(&stop_control, true);
+  CHECK(!pthread_join(control, NULL));
+  CHECK(snapshot().busy_callbacks > before);
 }
 int main(int argc, char **argv) {
   CHECK(argc == 5 || argc == 8 || argc == 9);
@@ -190,7 +309,11 @@ int main(int argc, char **argv) {
         diag.control_error.status == -ENOTSUP &&
         diag.optional_error.command == EFFECT_CMD_DUMP &&
         diag.optional_error.status == -ENOTSUP);
-  CHECK(status(EFFECT_CMD_ENABLE, NULL, 0) == -ENOTSUP);
+  CHECK(
+      !status(EFFECT_CMD_ENABLE, NULL, 0)); // Dry while waiting for SET_DEVICE.
+  struct sheng_render_mode dry = {1, SHENG_RENDER_DRY, snapshot().instance_id};
+  query(SHENG_SPATIAL_PARAM_RENDER_MODE, &dry, sizeof(dry));
+  check_dry_pcm(width, add);
   CHECK(!route(AUDIO_DEVICE_OUT_SPEAKER));
   int reply = 0;
   length = sizeof(reply);
@@ -209,6 +332,36 @@ int main(int argc, char **argv) {
   pending();
   CHECK(!tracks(&track, 1));
   query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){1}, 1);
+  struct sheng_render_mode wet = dry;
+  wet.mode = SHENG_RENDER_TUNED;
+  query(SHENG_SPATIAL_PARAM_RENDER_MODE, &wet, sizeof(wet));
+  CHECK(set_mode(wet) == -EINVAL);
+  struct sheng_render_mode unknown = dry;
+  unknown.version++;
+  CHECK(set_mode(unknown) == -EINVAL);
+  uint32_t short_mode[] = {0, 4, 4, SHENG_SPATIAL_PARAM_RENDER_MODE, 0};
+  CHECK(status(EFFECT_CMD_SET_PARAM, short_mode, sizeof(short_mode)) ==
+        -EINVAL);
+  struct sheng_render_mode stale = dry;
+  stale.instance_id++;
+  CHECK(set_mode(stale) == -ESTALE);
+  query(SHENG_SPATIAL_PARAM_RENDER_MODE, &wet, sizeof(wet));
+  float impulse[12] = {.125f}, output[2] = {};
+  audio_buffer_t probeIn = {.frameCount = 1, .f32 = impulse},
+                 probeOut = {.frameCount = 1, .f32 = output};
+  CHECK(!(*h)->process(h, &probeIn, &probeOut) && snapshot().wet_frames == 1);
+  CHECK(!set_mode(dry) && !set_mode(dry));
+  query(SHENG_SPATIAL_PARAM_RENDER_MODE, &dry, sizeof(dry));
+  CHECK(!(diagnostics().state_flags & SHENG_DIAG_TUNED));
+  CHECK(snapshot().requested_max == request &&
+        snapshot().device == AUDIO_DEVICE_OUT_SPEAKER);
+  check_dry_pcm(width, add);
+  check_buffer_ends(width, add);
+  if (width == 6 && request == 6 && tune.index == 8 && tune.db == -9 && !add &&
+      !inplace)
+    check_concurrent_clear(dry);
+  CHECK(!tuning(&tune, sizeof(tune)) &&
+        snapshot().flags == SHENG_STATUS_ACTIVE);
   struct sheng_spatial_tuning legacy = tune;
   legacy.cap = request;
   CHECK(!tuning(&legacy, sizeof(legacy)));
@@ -284,6 +437,7 @@ int main(int argc, char **argv) {
   }
   query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){1}, 1);
   struct sheng_spatial_status start = snapshot();
+  CHECK(set_mode(dry) == -ESTALE);
   CHECK(start.instance_id != previousInstance && start.wet_frames == 0 &&
         start.input_signal_callbacks == 0 &&
         start.output_signal_callbacks == 0);
@@ -380,7 +534,7 @@ int main(int argc, char **argv) {
   CHECK(!tracks(&track, 1));
   query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){1}, 1);
   CHECK(route(AUDIO_DEVICE_OUT_BLUETOOTH_A2DP) == -ENOTSUP);
-  CHECK((*h)->process(h, &a, &b) == -ENODATA);
+  pending(); // During route teardown only the neutral mix is permitted.
   struct sheng_spatial_status end = snapshot();
   CHECK(end.instance_id == start.instance_id && end.wet_frames == frames &&
         inputObservations > 0 &&

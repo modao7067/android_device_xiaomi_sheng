@@ -16,7 +16,7 @@ root=$fixture/root
 odm=$root/odm/lib64
 (cd "$root/odm" && sha256sum -c "$src/../inputs.sha256")
 echo "c9aada27bf513b6e02589c666b2365611a59d7f8e6be7ff1b8d9af6b5c881693  $fixture/pcm-results.json" | sha256sum -c -
-tool=$top/prebuilts/clang/host/linux-x86/clang-r584948b/bin
+tool=$top/prebuilts/clang/host/linux-x86/clang-r596125/bin
 hdr=$top/bionic/libc
 flags=(--target=aarch64-linux-android35 -std=gnu11 -mno-outline-atomics -O2 -Wall -Wextra -Werror -nostdlibinc -fPIC
        -isystem "$hdr/include" -isystem "$hdr/kernel/uapi/asm-arm64" -isystem "$hdr/kernel/uapi" -isystem "$hdr/kernel/android/uapi"
@@ -24,7 +24,13 @@ flags=(--target=aarch64-linux-android35 -std=gnu11 -mno-outline-atomics -O2 -Wal
 link=(-nostdlib -fuse-ld=lld -Wl,-z,defs,-z,relro,-z,now,-z,max-page-size=16384,--build-id=sha1 -L"$odm" -L"$root/system/lib64")
 lib=libsheng_oppo_spatializer.so
 # Keep donor code mapped across handle release; late destructors can still refer to it.
-"$tool/clang" "${flags[@]}" -fvisibility=hidden -shared -Wl,-z,nodelete,-soname,"$lib" "${link[@]}" "$src/effect.c" "$src/../pcm_stream.c" "$src/../speaker.c" -loplus_audiox -lc -o "$lib"
+cxx=$tool/../android_libc++/platform/aarch64/include/c++/v1
+cxxflags=(-fno-exceptions -fno-rtti -fvisibility=hidden -nostdinc++ -isystem "$cxx" -isystem "$tool/../include/c++/v1"
+          -isystem "$top/system/media/audio_utils/include" "${flags[@]/-std=gnu11/-std=gnu++20}")
+"$tool/clang++" "${cxxflags[@]}" -c "$src/dry.cpp" -o dry.o
+fastmath=$prior/soong/.intermediates/system/media/audio_utils/libaudioutils_fastmath/android_vendor_arm64_armv8-2a-dotprod_kryo_static/libaudioutils_fastmath.a
+sha256sum "$fastmath"
+"$tool/clang" "${flags[@]}" -fvisibility=hidden -shared -Wl,-z,nodelete,-soname,"$lib" "${link[@]}" "$src/effect.c" "$src/../pcm_stream.c" "$src/../speaker.c" dry.o "$fastmath" -Wl,--exclude-libs,ALL,--gc-sections -lm -loplus_audiox -lc -o "$lib"
 "$tool/llvm-nm" -D --defined-only "$lib"
 readelf -d "$lib"
 crt=$prior/soong/.intermediates/bionic/libc/crtbegin_dynamic/android_arm64_armv8-2a-dotprod_kryo/crtbegin_dynamic.o

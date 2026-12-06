@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "../pcm_stream.h"
 #include "aeli.h"
+#include "dry.h"
 #include <errno.h>
 #include <math.h>
 #include <pthread.h>
@@ -34,6 +35,8 @@ typedef struct {
   struct sheng_spatial_status status;
   struct sheng_spatial_diagnostics diag;
   _Atomic uint32_t busyCallbacks;
+  // Format usable on the audio thread while the control thread owns the lock.
+  _Atomic uint32_t dryFormat;
   struct sheng_spatial_tuning tuning;
   uint32_t device, trackMax;
   uint8_t level;
@@ -76,7 +79,7 @@ static int open_if_ready(Instance *s) {
   return rc > 0 ? -EIO : rc;
 }
 static int enable(Instance *s) {
-  if (!speaker_configured(s))
+  if (!s->configured || (s->device && s->device != AUDIO_DEVICE_OUT_SPEAKER))
     return -ENOTSUP;
   if (!s->enabled) {
     int rc = close_stream(s); // Drop any preceding disable tail.
@@ -146,20 +149,31 @@ static bool signal_observed(const float *pcm, size_t frames, unsigned stride,
         return true;
   return false;
 }
-static int render(Instance *s, audio_buffer_t *in, audio_buffer_t *out) {
-  if (!s->stream || (!s->draining && (!s->enabled || !s->level)))
-    return -ENODATA;
+#define DRY_ADD (1u << 31)
+
+static int validate_buffers(audio_buffer_t *in, audio_buffer_t *out,
+                            unsigned width) {
   if (!in || !out || !in->f32 || !out->f32 || !in->frameCount ||
       in->frameCount != out->frameCount)
     return -EINVAL;
   size_t frames = in->frameCount;
-  unsigned width = __builtin_popcount(s->config.inputCfg.channels);
   if (frames > SIZE_MAX / sizeof(float) / width)
     return -EINVAL;
   uintptr_t a = (uintptr_t)in->f32, b = (uintptr_t)out->f32;
   if ((a < b && b - a < frames * width * sizeof(float)) ||
       (a > b && a - b < frames * 2 * sizeof(float)))
     return -EINVAL;
+  return 0;
+}
+
+static int render(Instance *s, audio_buffer_t *in, audio_buffer_t *out) {
+  if (!s->configured || (!s->enabled && !s->draining))
+    return -ENODATA;
+  unsigned width = __builtin_popcount(s->config.inputCfg.channels);
+  int valid = validate_buffers(in, out, width);
+  if (valid)
+    return valid;
+  size_t frames = in->frameCount;
   const bool add =
       s->config.outputCfg.accessMode == EFFECT_BUFFER_ACCESS_ACCUMULATE;
   float *dst = out->f32;
@@ -178,6 +192,8 @@ static int render(Instance *s, audio_buffer_t *in, audio_buffer_t *out) {
       memset(dst + n * 2, 0, (frames - n) * 2 * sizeof(float));
     return 0;
   }
+  if (!s->stream || !s->level)
+    return sheng_render_dry(s->config.inputCfg.channels, src, dst, frames, add);
   size_t observedFrames = frames < SPK_FRAMES ? frames : SPK_FRAMES;
   bool inputSignal =
       signal_observed(src, observedFrames, width, s->status.stream_cap);
@@ -220,7 +236,14 @@ static int process(effect_handle_t h, audio_buffer_t *in, audio_buffer_t *out) {
   Instance *s = (Instance *)h;
   if (pthread_mutex_trylock(&s->lock)) {
     atomic_fetch_add_explicit(&s->busyCallbacks, 1, memory_order_relaxed);
-    return -EBUSY;
+    uint32_t format = atomic_load_explicit(&s->dryFormat, memory_order_acquire);
+    uint32_t mask = format & ~DRY_ADD;
+    if (!mask)
+      return -ENODATA;
+    int rc = validate_buffers(in, out, __builtin_popcount(mask));
+    return rc ? rc
+              : sheng_render_dry(mask, in->f32, out->f32, in->frameCount,
+                                 (format & DRY_ADD) != 0);
   }
   int rc = render(s, in, out);
   if (rc && rc != -ENODATA)
@@ -249,7 +272,14 @@ static int get_param(Instance *s, uint32_t size, const effect_param_t *p,
   const uint8_t activeLevel =
       s->enabled && s->stream ? s->level : SPATIALIZATION_LEVEL_NONE;
   struct sheng_spatial_status state;
+  const struct sheng_render_mode mode = {
+      1, s->tuned ? SHENG_RENDER_TUNED : SHENG_RENDER_DRY,
+      s->status.instance_id};
   switch (key) {
+  case SHENG_SPATIAL_PARAM_RENDER_MODE:
+    v = &mode;
+    n = sizeof(mode);
+    break;
   case SHENG_SPATIAL_PARAM_DIAGNOSTICS:
     s->diag.state_flags = (s->configured ? SHENG_DIAG_CONFIGURED : 0) |
                           (s->tuned ? SHENG_DIAG_TUNED : 0) |
@@ -391,6 +421,17 @@ static int set_param(Instance *s, uint32_t size, const effect_param_t *p) {
     return -EINVAL;
   }
   const uint8_t *v = (const uint8_t *)p->data + 4;
+  if (key == SHENG_SPATIAL_PARAM_RENDER_MODE) {
+    struct sheng_render_mode requested;
+    if (p->vsize != sizeof(requested))
+      return -EINVAL;
+    memcpy(&requested, v, sizeof(requested));
+    if (requested.version != 1 || requested.mode != SHENG_RENDER_DRY)
+      return -EINVAL;
+    if (requested.instance_id != s->status.instance_id)
+      return -ESTALE;
+    return forget_tuning(s);
+  }
   if (key == SHENG_SPATIAL_PARAM_TUNING)
     return set_tuning(s, v, p->vsize);
   if (key == SPATIALIZER_PARAM_LEVEL) {
@@ -505,6 +546,10 @@ static int command(effect_handle_t h, uint32_t op, uint32_t size, void *p,
     return -EINVAL;
   Instance *s = (Instance *)h;
   pthread_mutex_lock(&s->lock);
+  // A reconfiguration invalidates the old buffer geometry immediately.
+  if (op == EFFECT_CMD_SET_CONFIG || op == EFFECT_CMD_INIT ||
+      op == EFFECT_CMD_DISABLE)
+    atomic_store_explicit(&s->dryFormat, 0, memory_order_release);
   int rc = dispatch(s, op, size, p, len, reply);
   bool param = op == EFFECT_CMD_SET_PARAM || op == EFFECT_CMD_GET_PARAM;
   uint32_t key = 0;
@@ -536,6 +581,13 @@ static int command(effect_handle_t h, uint32_t op, uint32_t size, void *p,
     else
       s->diag.control_error = e;
   }
+  uint32_t format = 0;
+  if (s->configured && s->enabled) {
+    format = s->config.inputCfg.channels;
+    if (s->config.outputCfg.accessMode == EFFECT_BUFFER_ACCESS_ACCUMULATE)
+      format |= DRY_ADD;
+  }
+  atomic_store_explicit(&s->dryFormat, format, memory_order_release);
   pthread_mutex_unlock(&s->lock);
   return rc;
 }
@@ -583,6 +635,7 @@ static int create(const effect_uuid_t *id, int32_t session, int32_t io,
   s->diag.version = 1;
   s->diag.instance_id = s->status.instance_id;
   atomic_init(&s->busyCallbacks, 0);
+  atomic_init(&s->dryFormat, 0);
   s->ops = &ops;
   *out = &s->ops;
   return 0;
