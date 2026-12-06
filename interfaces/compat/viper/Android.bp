@@ -21,3 +21,25 @@ cc_library_shared {
     shared_libs: ["liblog"],
     stl: "libc++_static",
 }
+
+cc_library_shared {
+    name: "libsheng_viper_cure",
+    srcs: [
+        "headphones/effect.cpp",
+        "driver/src/viper/effects/Cure.cpp",
+        "driver/src/viper/effects/SoftwareLimiter.cpp",
+        "driver/src/viper/utils/Crossfeed.cpp",
+        "driver/src/viper/utils/PassFilter.cpp",
+        "driver/src/viper/utils/IIR_NOrder_BW_LH.cpp",
+        "driver/src/viper/utils/IIR_1st.cpp",
+    ],
+    local_include_dirs: ["driver/src"],
+    header_libs: ["libhardware_headers"],
+    version_script: "headphones/exports.map",
+    cflags: ["-O3", "-ffp-contract=on", "-fvisibility=hidden"],
+    cpp_std: "gnu++17",
+    compile_multilib: "64",
+    device_specific: true,
+    relative_install_path: "soundfx",
+    stl: "libc++_static",
+}

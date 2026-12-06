@@ -2,7 +2,11 @@
 // character per input block: '-' bypasses Cure, '0'..'2' select a preset.
 #include <stddef.h>
 #include <stdint.h>
+#ifdef SHENG_CURE_PRODUCT_TEST
+#include <hardware/audio_effect.h>
+#else
 #include "essential.h"
+#endif
 #include "ViPER4Android.h"
 #include <cerrno>
 #include <cstdio>
@@ -40,6 +44,10 @@ static void disabled(effect_handle_t h, audio_buffer_t &in, audio_buffer_t &out)
           !memcmp(out.raw, sentinel, sizeof(sentinel)), "disabled/sentinel");
 }
 
+#ifdef SHENG_CURE_PRODUCT_TEST
+#include "../product_checks.h"
+#endif
+
 int main(int argc, char **argv) {
     check(argc == 3 && argv[2][0], "replay driver.so schedule");
     if (!geteuid()) check(!setgroups(0, nullptr) && !setgid(65534) && !setuid(65534), "drop uid");
@@ -48,12 +56,17 @@ int main(int argc, char **argv) {
     if (!so) { fprintf(stderr, "%s\n", dlerror()); return 1; }
     auto lib = static_cast<audio_effect_library_t *>(dlsym(so, AUDIO_EFFECT_LIBRARY_INFO_SYM_AS_STR));
     check(lib && lib->tag == AUDIO_EFFECT_LIBRARY_TAG && lib->version == EFFECT_LIBRARY_API_VERSION, "AELI");
+#ifdef SHENG_CURE_PRODUCT_TEST
+    const effect_uuid_t uuid{0x1cb8702a,0x68e8,0x4e11,0x9f0a,{0x5d,0x0c,0x08,0xf9,0xa5,0xb7}};
+#else
     const effect_uuid_t uuid{0x90380da3, 0x8536, 0x4744, 0xa6a3, {0x57,0x31,0x97,0x0e,0x64,0x0f}};
+#endif
     effect_handle_t h{};
     check(!lib->create_effect(&uuid, 1, 1, &h) && h, "create");
     command(h, EFFECT_CMD_INIT);
     effect_config_t cfg{};
-    cfg.inputCfg.mask = EFFECT_CONFIG_ALL & ~EFFECT_CONFIG_PROVIDER;
+    cfg.inputCfg.mask = EFFECT_CONFIG_SMP_RATE | EFFECT_CONFIG_CHANNELS | EFFECT_CONFIG_FORMAT |
+                        EFFECT_CONFIG_ACC_MODE | EFFECT_CONFIG_BUFFER;
     cfg.inputCfg.samplingRate = 48000;
     cfg.inputCfg.channels = AUDIO_CHANNEL_OUT_STEREO;
     cfg.inputCfg.format = AUDIO_FORMAT_PCM_FLOAT;
@@ -69,6 +82,9 @@ int main(int argc, char **argv) {
     float input[2 * frames]{}, output[2 * frames];
     audio_buffer_t in{}, out{};
     in.f32 = input; out.f32 = output; in.frameCount = out.frameCount = frames;
+#ifdef SHENG_CURE_PRODUCT_TEST
+    productChecks(lib, h, uuid, cfg, in, out);
+#endif
     disabled(h, in, out);
     command(h, EFFECT_CMD_ENABLE);
     char last = 0, preset = 0;
