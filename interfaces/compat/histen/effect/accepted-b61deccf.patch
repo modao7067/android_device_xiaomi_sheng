@@ -1,0 +1,50 @@
+Rebuild the accepted Histen speaker listening binary in a disposable export.
+The normal product build uses effect.c with the newer configuration checks.
+From the sheng Git root in the original Android R2 host environment run
+
+    set -euo pipefail
+    h=interfaces/compat/histen
+    out=$(mktemp -d)
+    git archive c34713fed46cd450c9e02c799447c32b3779cc03 "$h" | tar -xC "$out"
+    patch -d "$out" -p1 --fuzz=0 < "$h/effect/accepted-b61deccf.patch"
+    bash "$out/$h/effect/build.sh"
+    export ANDROID_LIB64=/mnt/e/XiaomiPad6SProPort6.18-artifacts/reports/oppo-audio-offline-20261206-101657/qemu-root/system/lib64
+    OUT_DIR="$out/direct" bash "$out/$h/direct/build.sh"
+    sha256sum "$out/$h/effect"/out.*/libsheng_histen_speaker_effect.so "$out/direct/"*.so
+
+SHA-256 for the three files under /odm/lib64/soundfx
+
+b61deccf4521edf56303818a1eb61caa710ae7ee7d46e6f3e43265cf4a1842c2  libsheng_histen_speaker_effect.so
+f956d5369cda239ac599900390501475c8eb1b51d3a3f9eaedd9df926a9d0abf  libsheng_histen_direct.so
+fcf98c169f5b6afc5673688723977a83b0d8cd5548286833a1f33b082023d0fe  libhisten_z.so
+
+--- a/interfaces/compat/histen/effect/effect.c
++++ b/interfaces/compat/histen/effect/effect.c
+@@ -166,12 +166,8 @@
+       return -EINVAL;
+     base->accessMode = p->accessMode;
+   }
+-  if (p->mask & EFFECT_CONFIG_BUFFER) {
+-    if (p->buffer.frameCount > PTRDIFF_MAX / (2 * sizeof(float)) ||
+-        (uintptr_t)p->buffer.raw % _Alignof(float))
+-      return -EINVAL;
++  if (p->mask & EFFECT_CONFIG_BUFFER)
+     base->buffer = p->buffer;
+-  }
+   if (!!p->bufferProvider.getBuffer != !!p->bufferProvider.releaseBuffer)
+     return -EINVAL;
+   base->bufferProvider = p->bufferProvider;
+@@ -306,6 +302,13 @@
+     rc = configure_port(&next.inputCfg, &req.inputCfg, false);
+     if (!rc)
+       rc = configure_port(&next.outputCfg, &req.outputCfg, true);
++    if (!rc && (next.inputCfg.samplingRate != 48000 ||
++                next.outputCfg.samplingRate != 48000 ||
++                next.inputCfg.channels != AUDIO_CHANNEL_OUT_STEREO ||
++                next.outputCfg.channels != AUDIO_CHANNEL_OUT_STEREO ||
++                next.inputCfg.format != AUDIO_FORMAT_PCM_FLOAT ||
++                next.outputCfg.format != AUDIO_FORMAT_PCM_FLOAT))
++      rc = -EINVAL;
+     if (!rc)
+       s->config = next;
+     break;
