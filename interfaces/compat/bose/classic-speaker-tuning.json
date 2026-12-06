@@ -1,22 +1,88 @@
 {
   "donor_build": "myron OS3.0.310.0.WPMCNXM",
-  "runtime_available": false,
-  "status": "offline XML comparison only; generic DMS opcode 1 writes three endpoints",
+  "runtime_available": true,
+  "status": "Verified K90 classic user programs on the built-in speaker using the sheng DAP.",
   "programs": {
     "Bass_Boost": {
       "donor_profile": "Bass",
       "sheng_profile": "Music",
-      "target_id": 2
+      "target_id": 2,
+      "speaker_port_trial": {
+        "before": [
+          2,
+          0,
+          6
+        ],
+        "applied": [
+          2,
+          1,
+          3
+        ],
+        "restored": [
+          2,
+          0,
+          6
+        ],
+        "parameter_order": [
+          104,
+          105,
+          108
+        ]
+      }
     },
     "Clear_Voice": {
       "donor_profile": "Loudness",
       "sheng_profile": "Music",
-      "target_id": 2
+      "target_id": 2,
+      "speaker_port_trial": {
+        "before": [
+          2,
+          0,
+          6
+        ],
+        "applied": [
+          0,
+          1,
+          5
+        ],
+        "restored": [
+          2,
+          0,
+          6
+        ],
+        "parameter_order": [
+          104,
+          105,
+          108
+        ]
+      }
     },
     "Default-reference": {
       "donor_profile": "Default",
       "sheng_profile": "Dynamic",
-      "target_id": 0
+      "target_id": 0,
+      "speaker_port_trial": {
+        "before": [
+          0,
+          1,
+          4
+        ],
+        "applied": [
+          0,
+          1,
+          3
+        ],
+        "restored": [
+          0,
+          1,
+          4
+        ],
+        "parameter_order": [
+          104,
+          105,
+          108
+        ]
+      }
     }
   },
   "dms_parameters": {
@@ -25,15 +91,28 @@
     "dialog_amount": 108,
     "scalar_value_bytes": 4,
     "set_parameter_key": 5,
-    "set_value_bytes": 20,
-    "native_effect_param_envelope_bytes": 36,
-    "warning": "key-5 op-1 request has no endpoint field; native DMS selects the Port from the effect context/device. No verified linkage from AudioTrack route to this effect context; do not send."
+    "opcode_1": {
+      "set_value_bytes": 20,
+      "native_effect_param_envelope_bytes": 36,
+      "explicit_port": false
+    },
+    "opcode_2": {
+      "explicit_port": true,
+      "set_value_bytes": 24,
+      "internal_speaker": 0,
+      "headphone": 3,
+      "bluetooth": 4
+    }
   },
   "acceptance": {
     "apk_selection": "original hash-pinned MiSound classes.dex preference callback host-replayed",
-    "speaker_scoped_dms_write": "unverified and disabled",
-    "valid_active_dap_instance": "not observed",
-    "speaker_parameter_readback_restore": "not performed",
-    "availability": "false"
+    "speaker_scoped_dms_write": "All three program targets observed at port 0; ports 1..6 retained their baseline for parameters 104, 105 and 108.",
+    "valid_active_dap_instance": "DAP 11, session 0, I/O 21; active speaker media session 289 in classic trial",
+    "speaker_parameter_readback_restore": "All three 7x3 matrices restored in-trial. After control release, profile 0 and its full 7x3 matrix independently reread.",
+    "availability": "built-in speaker only",
+    "archive": "bose-port-20261207-001639",
+    "replay": "tests/verify_classic_port_trials.py",
+    "settings_source": "dolby/ShengDolby",
+    "settings_trial": "bose-port-20261207-001639: final APK 380572e8, media session 361, DAP 635, default/bass/clear voice; A2DP suspension and parameter restoration verified"
   }
 }

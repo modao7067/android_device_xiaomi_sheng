@@ -24,8 +24,26 @@ K90 在 MiSound profile 发生变化时用 Android 效果参数 31 携带值 0�
 python3 interfaces/compat/bose/audit_selector_route.py /mnt/e/XiaomiPad6SProPort6.18-artifacts/reports/bose-myron310-route-20261206
 ```
 
-### 经典外放：离线候选与边界
+### 经典外放的配置与实机端口验收
 
 `tests/replay_apk.py <MiSound.apk> <aapt2>` 回放固定版本 APK 的偏好回调。`Bass_Boost` 是 `speffect_bass_boost` 的值，不是点选 `bose_effect_selector` 本身的结果。仅观察到经典选中 Dolby 不能确定用户选择了哪一个节目，也不能证明存在一个独立的 Bose Android effect。
 
-`tests/verify_classic.py <myron-sheng-speaker-profiles 目录>` 对照扬声器节目中的三个候选配置，验证只有指定扬声器的用户参数被改变；逐字节检查保留耳机、设备校准及注释。**这些配置未装入产品**。在 sheng 的有效扬声器 DAP 会话完成参数作用域、读回和恢复验证以前，不应开放 Bose 选项或用这些候选覆盖日常 Dolby 配置。
+`tests/verify_classic.py <myron-sheng-speaker-profiles 目录>` 对照扬声器节目中的三个候选配置，验证只有指定扬声器的用户参数被改变；逐字节检查保留耳机、设备校准及注释。**这些配置未装入产品**。
+
+sheng 实机档案 `bose-port-20261207-001639` 覆盖原厂 DMS opcode 2 的显式端口读写。DMS 内置扬声器为 port 0，有线耳机为 3，蓝牙为 4。早先 `bose-dap-read-20261207-001014` 的外放与 A2DP 普通 getter 返回相同，两组数值本身无法识别端口。opcode 1 没有显式端口字段。
+
+三节目实验前后的策略快照均显示外放媒体 session 289、I/O 21、Android 设备端口 3、DAP effect 11（效果 session 0）。下表每组三元组依次为 IEQ 模式 104、对白增强开关 105、对白增强量 108，取自 `classic.txt` 的扬声器行。
+
+| 节目 | sheng profile | 原值 | 应用后 | 恢复后 |
+|---|---|---|---|---|
+| Default-reference | 0 Dynamic | 0, 1, 4 | 0, 1, 3 | 0, 1, 4 |
+| Bass_Boost | 2 Music | 2, 0, 6 | 2, 1, 3 | 2, 0, 6 |
+| Clear_Voice | 2 Music | 2, 0, 6 | 0, 1, 5 | 2, 0, 6 |
+
+每个节目的 APPLIED 矩阵中，端口 1 至 6 的这三个字段均保持各自基线；RESTORED 的 21 项全部回到基线。早先独立 `trial.txt` 也记录了 profile 0 的 108 从 4 到 3 再到 4。`classic-after-release.txt` 在控制释放后以 `control=false`、同一 effect ID 再读到 profile 0 和其全部 21 项原值。profile 2 的恢复证据来自控制期间的矩阵。音质音效页的「Bose → K90 经典扬声器模式」通过 `BoseClassic` 在已验证的内置扬声器上应用这三组设置。使用者可选择默认、低音增强或清晰人声。切到蓝牙时会恢复进入前的扬声器设置，暂停该模式。实播验收通过音频策略和端口读回确认模式，未作两台设备间的声学等效测量。
+
+在设备树根目录，以该实机档案目录为参数执行只读回放。脚本核对实验日志、前后路由、探针构建回执和 JAR 身份，逐项比较三个阶段的矩阵。
+
+```sh
+python3 -B interfaces/compat/bose/tests/verify_classic_port_trials.py "$REPORTS/bose-port-20261207-001639"
+```
