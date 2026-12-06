@@ -1,0 +1,411 @@
+{
+  "backend": {
+    "bits": "24",
+    "ch": "4",
+    "name": "TDM-LPAIF-RX-SECONDARY",
+    "rate": "48000"
+  },
+  "cs35l43_dtbo": {
+    "47": {
+      "BLH": [
+        "qupv3_se8_i2c",
+        "0x40"
+      ],
+      "BLL": [
+        "qupv3_se8_i2c",
+        "0x41"
+      ],
+      "BRL": [
+        "qupv3_se8_i2c",
+        "0x42"
+      ],
+      "TLH": [
+        "qupv3_se5_i2c",
+        "0x41"
+      ],
+      "TLL": [
+        "qupv3_se5_i2c",
+        "0x42"
+      ],
+      "TRL": [
+        "qupv3_se5_i2c",
+        "0x40"
+      ]
+    },
+    "48": {
+      "BLH": [
+        "qupv3_se8_i2c",
+        "0x40"
+      ],
+      "BLL": [
+        "qupv3_se8_i2c",
+        "0x41"
+      ],
+      "BRL": [
+        "qupv3_se8_i2c",
+        "0x42"
+      ],
+      "TLH": [
+        "qupv3_se5_i2c",
+        "0x41"
+      ],
+      "TLL": [
+        "qupv3_se5_i2c",
+        "0x42"
+      ],
+      "TRL": [
+        "qupv3_se5_i2c",
+        "0x40"
+      ]
+    }
+  },
+  "forte": {
+    "final_mfc_media_format": [
+      48000,
+      24,
+      4,
+      1,
+      2,
+      4,
+      5
+    ],
+    "lane_mask": 2,
+    "port_path": [
+      "0x43b1",
+      "0x4ad3",
+      "0x4616",
+      "0x4ac9",
+      "0x4174",
+      "0x40cc",
+      "0x4474",
+      "0x418e",
+      "0x4007",
+      "0x4433"
+    ],
+    "tdm_table": {
+      "1": {
+        "mask": "0x1",
+        "slots": 4,
+        "width": 32
+      },
+      "2": {
+        "mask": "0x3",
+        "slots": 4,
+        "width": 32
+      },
+      "3": {
+        "mask": "0x7",
+        "slots": 4,
+        "width": 32
+      },
+      "4": {
+        "mask": "0xf",
+        "slots": 4,
+        "width": 32
+      }
+    }
+  },
+  "mms0_to_amp": null,
+  "pixel_playback": {
+    "214028": {
+      "io": 21,
+      "port": 110,
+      "rate": 48000,
+      "session": 18041,
+      "track_mask": "0x3",
+      "uid": 10209
+    },
+    "check-active": {
+      "amp_slots": {
+        "BLH": [
+          3,
+          7
+        ],
+        "BLL": [
+          3,
+          7
+        ],
+        "BRL": [
+          1,
+          5
+        ],
+        "TLH": [
+          2,
+          6
+        ],
+        "TLL": [
+          2,
+          6
+        ],
+        "TRL": [
+          0,
+          4
+        ]
+      },
+      "track": {
+        "io": 21,
+        "port": 27,
+        "rate": 48000,
+        "session": 273625,
+        "track_mask": "0x3",
+        "uid": 10211
+      }
+    },
+    "oreality": {
+      "amp_slots": {
+        "BLH": [
+          3,
+          7
+        ],
+        "BLL": [
+          3,
+          7
+        ],
+        "BRL": [
+          1,
+          5
+        ],
+        "TLH": [
+          2,
+          6
+        ],
+        "TLL": [
+          2,
+          6
+        ],
+        "TRL": [
+          0,
+          4
+        ]
+      },
+      "track": {
+        "io": 21,
+        "port": 28,
+        "rate": 48000,
+        "session": 248553,
+        "track_mask": "0x3",
+        "uid": 10209
+      }
+    },
+    "xiaomi": {
+      "amp_slots": {
+        "BLH": [
+          3,
+          7
+        ],
+        "BLL": [
+          3,
+          7
+        ],
+        "BRL": [
+          1,
+          5
+        ],
+        "TLH": [
+          2,
+          6
+        ],
+        "TLL": [
+          2,
+          6
+        ],
+        "TRL": [
+          0,
+          4
+        ]
+      },
+      "track": {
+        "io": 21,
+        "port": 33,
+        "rate": 48000,
+        "session": 249073,
+        "track_mask": "0x3",
+        "uid": 10209
+      }
+    }
+  },
+  "separate_agm_window": {
+    "aif": 31,
+    "session": 125,
+    "tags": [
+      [
+        "c0000001",
+        "07001000",
+        "00004001"
+      ],
+      [
+        "c0000002",
+        "07001000",
+        "00004001"
+      ],
+      [
+        "c0000003",
+        "07001003",
+        "00004004"
+      ],
+      [
+        "c0000003",
+        "07001005",
+        "00004003"
+      ],
+      [
+        "c0000004",
+        "0700100e",
+        "00004433"
+      ],
+      [
+        "c0000006",
+        "07001019",
+        "00004019"
+      ],
+      [
+        "c0000007",
+        "0700101b",
+        "0000401f"
+      ],
+      [
+        "c000000c",
+        "07001015",
+        "0000446f"
+      ],
+      [
+        "c000000d",
+        "0700101b",
+        "0000401f"
+      ],
+      [
+        "c000000e",
+        "07001005",
+        "00004003"
+      ],
+      [
+        "c0000010",
+        "07001003",
+        "00004004"
+      ],
+      [
+        "c0000011",
+        "07001015",
+        "0000401d"
+      ],
+      [
+        "c0000013",
+        "07001032",
+        "00004163"
+      ],
+      [
+        "c0000019",
+        "07001015",
+        "000040b6"
+      ],
+      [
+        "c0000039",
+        "07001015",
+        "00004174"
+      ],
+      [
+        "c000003d",
+        "07001015",
+        "00004474"
+      ],
+      [
+        "c00000db",
+        "100108db",
+        "00004615"
+      ],
+      [
+        "c0001001",
+        "1000a100",
+        "000043b1"
+      ],
+      [
+        "c0001003",
+        "1000a100",
+        "000043b1"
+      ],
+      [
+        "c0001005",
+        "1000a100",
+        "000043b1"
+      ],
+      [
+        "c0001006",
+        "1000a100",
+        "000043b1"
+      ],
+      [
+        "c000100d",
+        "1000a100",
+        "000043b1"
+      ],
+      [
+        "c0001018",
+        "1000a100",
+        "000043b1"
+      ],
+      [
+        "c0001025",
+        "1000ad00",
+        "00004a4c"
+      ],
+      [
+        "c0001510",
+        "1000a150",
+        "00004616"
+      ]
+    ]
+  },
+  "sha256": {
+    "/mnt/c/Users/Dev裴月笙/Desktop/XiaomiPad6SProPort6.18/reports/speaker-live-20261206-214028/flinger.txt": "d13ab793dea9d13c6289279e2c0b89576fc86d568ea86f722b1346e923dd186b",
+    "/mnt/c/Users/Dev裴月笙/Desktop/XiaomiPad6SProPort6.18/reports/speaker-live-20261206-214028/policy.txt": "749334993f95a9add4c3916aeda5cb3532162623e00115b023dbfc894fc1020d",
+    "/mnt/e/6/玩机资源/XiaomiPad6SPro12.4刷机资源/官方包/sheng_images_OS3.0.303.0.WNXCNXM_16.0/images/dtbo.img": "5b37138479a28a5c9c1c2b7a2470643929e7c2d15722419d117f52bfee1a5554",
+    "/mnt/e/XiaomiPad6SProPort6.18-artifacts/reports/harman-qdsp-diff-20261206/live-110321/paired.log": "461b6e7b74aff2b7f4bd8593e99f41272bca0e6a531339008972bec8a3b6d1cf",
+    "/mnt/e/XiaomiPad6SProPort6.18-artifacts/reports/sheng-histen-system-acceptance-20261206/check-active.amps": "978cb269e97ee620ce04006976c58c99bbf49fc78af5269d9760788a1fa89e8b",
+    "/mnt/e/XiaomiPad6SProPort6.18-artifacts/reports/sheng-histen-system-acceptance-20261206/check-active.flinger": "5341a22734c52823e60933a16dd9e9eec0abdddd3db72876e6dcca282c4d81b2",
+    "/mnt/e/XiaomiPad6SProPort6.18-artifacts/reports/sheng-histen-system-acceptance-20261206/check-active.policy": "902cc21a4a73d6b121e014c7a4cfbed9a47400178690eff53b1d5fede5404129",
+    "/mnt/e/XiaomiPad6SProPort6.18-artifacts/reports/sheng-six-speaker-20261206-1424/oreality.amps": "978cb269e97ee620ce04006976c58c99bbf49fc78af5269d9760788a1fa89e8b",
+    "/mnt/e/XiaomiPad6SProPort6.18-artifacts/reports/sheng-six-speaker-20261206-1424/oreality.flinger": "1b487025bbb20719ed9c8b2a104fbeeb55d9f13cf16698036ec4dadaccdb7dbc",
+    "/mnt/e/XiaomiPad6SProPort6.18-artifacts/reports/sheng-six-speaker-20261206-1424/oreality.policy": "7676c38c302489f9be482f53b6aa4f84cafcb702aa7a4b3ff44056719f5b6dd3",
+    "/mnt/e/XiaomiPad6SProPort6.18-artifacts/reports/sheng-six-speaker-20261206-1424/xiaomi.amps": "978cb269e97ee620ce04006976c58c99bbf49fc78af5269d9760788a1fa89e8b",
+    "/mnt/e/XiaomiPad6SProPort6.18-artifacts/reports/sheng-six-speaker-20261206-1424/xiaomi.flinger": "73fe16409d2ae673e16f8191824ff4919899668eeeb4a9ebfe9648123cf7333a",
+    "/mnt/e/XiaomiPad6SProPort6.18-artifacts/reports/sheng-six-speaker-20261206-1424/xiaomi.policy": "04d68c855274d0b8acfdb80427d716ebae8f26539d10e347787b012f2bcbf629",
+    "/root/sheng-pixelos/android/out-sheng-pixel-final-20261205-r2/target/product/sheng/odm/etc/acdbdata/Forte/Forte_acdb_cal.acdb": "d9c2b9bf1281337bebfcaf498b2a9d12bd583f548a86bdf006cf5f8683bde6e4",
+    "/root/sheng-pixelos/android/out-sheng-pixel-final-20261205-r2/target/product/sheng/odm/etc/audio/sku_kalama/mixer_paths_kalama_mtp.xml": "1535aedfff5a344939e2b676cd735be2eea44a6a8ac2f5e6eef5aa32e88aacfc",
+    "/root/sheng-pixelos/android/out-sheng-pixel-final-20261205-r2/target/product/sheng/odm/etc/audio/sku_kalama/mixer_paths_overlay_dynamic.xml": "e674891e7dd4bde5195620528445c36c8b0fb69daedf6a8069ed94c7c9484e03",
+    "/root/sheng-pixelos/android/out-sheng-pixel-final-20261205-r2/target/product/sheng/odm/etc/audio/sku_kalama/mixer_paths_overlay_static.xml": "a663f9ae572ded046b5eb0da15273e110f6c1bfd7a4fc9c4b8572a169b999409",
+    "/root/sheng-pixelos/android/out-sheng-pixel-final-20261205-r2/target/product/sheng/odm/etc/audio/sku_kalama/resourcemanager_kalama_mtp.xml": "dabb48abf7841ad511881195a334496bbe406451b61636e8ff652a70d12ce83f",
+    "/root/sheng-pixelos/android/out-sheng-pixel-final-20261205-r2/target/product/sheng/odm/etc/backend_conf.xml": "240babe3d5b6875feaf44689a5b6ab470ec23a7e9d241959ffa6d40fba22c3fc",
+    "/root/sheng-pixelos/android/vendor/xiaomi/sheng/proprietary/odm/etc/acdbdata/Forte/Forte_acdb_cal.acdb": "d9c2b9bf1281337bebfcaf498b2a9d12bd583f548a86bdf006cf5f8683bde6e4",
+    "/root/sheng-pixelos/android/vendor/xiaomi/sheng/proprietary/odm/etc/audio/sku_kalama/mixer_paths_kalama_mtp.xml": "1535aedfff5a344939e2b676cd735be2eea44a6a8ac2f5e6eef5aa32e88aacfc",
+    "/root/sheng-pixelos/android/vendor/xiaomi/sheng/proprietary/odm/etc/audio/sku_kalama/mixer_paths_overlay_dynamic.xml": "e674891e7dd4bde5195620528445c36c8b0fb69daedf6a8069ed94c7c9484e03",
+    "/root/sheng-pixelos/android/vendor/xiaomi/sheng/proprietary/odm/etc/audio/sku_kalama/mixer_paths_overlay_static.xml": "a663f9ae572ded046b5eb0da15273e110f6c1bfd7a4fc9c4b8572a169b999409",
+    "/root/sheng-pixelos/android/vendor/xiaomi/sheng/proprietary/odm/etc/audio/sku_kalama/resourcemanager_kalama_mtp.xml": "dabb48abf7841ad511881195a334496bbe406451b61636e8ff652a70d12ce83f",
+    "/root/sheng-pixelos/android/vendor/xiaomi/sheng/proprietary/odm/etc/backend_conf.xml": "240babe3d5b6875feaf44689a5b6ab470ec23a7e9d241959ffa6d40fba22c3fc"
+  },
+  "stock_slots": {
+    "BLH": [
+      3,
+      7
+    ],
+    "BLL": [
+      3,
+      7
+    ],
+    "BRL": [
+      1,
+      5
+    ],
+    "TLH": [
+      2,
+      6
+    ],
+    "TLL": [
+      2,
+      6
+    ],
+    "TRL": [
+      0,
+      4
+    ]
+  }
+}
