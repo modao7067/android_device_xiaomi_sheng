@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage and verify the four inputs from a mounted ODM root or the probe report."""
+"""Stage and verify the selected inputs from a mounted ODM root or the probe report."""
 import argparse
 import hashlib
 import tempfile
@@ -9,6 +9,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 source = parser.add_mutually_exclusive_group(required=True)
 source.add_argument("--odm", type=Path)
 source.add_argument("--input", type=Path)
+parser.add_argument("--profile", choices=("spatializer", "oreality"), default="spatializer")
 parser.add_argument("destination", type=Path)
 args = parser.parse_args()
 dest = args.destination.resolve()
@@ -19,7 +20,9 @@ with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
     for line in Path(__file__).with_name("inputs.tsv").read_text().splitlines():
         if not line or line.startswith("#"):
             continue
-        digest, size, odm_path, input_path = line.split()
+        digest, size, odm_path, input_path, profile = line.split()
+        if profile not in ("shared", args.profile):
+            continue
         path = args.odm / odm_path if args.odm else args.input / input_path
         data = path.read_bytes()
         if len(data) != int(size) or hashlib.sha256(data).hexdigest() != digest:

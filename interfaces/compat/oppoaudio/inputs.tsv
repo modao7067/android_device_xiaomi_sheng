@@ -1,6 +1,7 @@
 # ODM image 6d383de9521dda1476bae3521c6baad7777481782d9f030f89a028dcba6e43f1
-# SHA256  size  relative-to-ODM-root  relative-to-INPUT
-3f8f18b25a9659da7ab4951f62154f5244125f059fbb6986f97056b59fc356b5	2690712	lib64/liboplus_audiox.so	libs/odm/liboplus_audiox.so
-a0dc9d565976d4a318ba73371ab4e49f977146ce00686bab7453faef7da274e6	2128704	lib64/libMNN.so	libs/odm/libMNN.so
-7bbc67bf70e53bb86e9ab5a418586c0ad44d7b947407298ed889483c79bc0e6f	56280	etc/spatializer/HP_MUSIC_ANALOG.bin	data/HP_MUSIC_ANALOG.bin
-8564c14bb98b2adc7ad1e30d5b894afb19c31c50e2e4a520adb650abd70beb13	429420	etc/spatializer/SPAT_AUDIOX_ROOMMODEL_MUSIC.bin	data/SPAT_AUDIOX_ROOMMODEL_MUSIC.bin
+# SHA256  size  relative-to-ODM-root  relative-to-INPUT  profile
+3f8f18b25a9659da7ab4951f62154f5244125f059fbb6986f97056b59fc356b5	2690712	lib64/liboplus_audiox.so	libs/odm/liboplus_audiox.so	shared
+a0dc9d565976d4a318ba73371ab4e49f977146ce00686bab7453faef7da274e6	2128704	lib64/libMNN.so	libs/odm/libMNN.so	shared
+7bbc67bf70e53bb86e9ab5a418586c0ad44d7b947407298ed889483c79bc0e6f	56280	etc/spatializer/HP_MUSIC_ANALOG.bin	data/HP_MUSIC_ANALOG.bin	spatializer
+8564c14bb98b2adc7ad1e30d5b894afb19c31c50e2e4a520adb650abd70beb13	429420	etc/spatializer/SPAT_AUDIOX_ROOMMODEL_MUSIC.bin	data/SPAT_AUDIOX_ROOMMODEL_MUSIC.bin	shared
+a0c00e9025b07db28e0f258f38018b85a0357abbb3e5b6794170adf29db4d248	56280	etc/audio/audiox_param/HP_MUSIC.bin	stereo/HP_MUSIC.bin	oreality
