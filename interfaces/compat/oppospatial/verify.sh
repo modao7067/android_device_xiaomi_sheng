@@ -28,9 +28,13 @@ flags=(--target=aarch64-linux-android35 -nostdlibinc -std=c11 -Wall -Wextra -Wer
 crt=$prior/soong/.intermediates/bionic/libc/crtbegin_dynamic/android_arm64_armv8-2a-dotprod_kryo/crtbegin_dynamic.o
 "$clang/clang" "${flags[@]}" -c "$src/speaker.c" -o speaker.o
 "$clang/clang" "${flags[@]}" -c "$src/stream.c" -o stream.o
-"$clang/llvm-ar" rcs libsheng_oppo_spatial_speaker.a speaker.o stream.o
+"$clang/clang" "${flags[@]}" -c "$src/pcm_stream.c" -o pcm_stream.o
+"$clang/llvm-ar" rcs libsheng_oppo_spatial_speaker.a speaker.o stream.o pcm_stream.o
 "$clang/clang" "${flags[@]}" -nostdlib -pie -fuse-ld=lld "$crt" "$src/compare.c" "$src/compare_stream.c" libsheng_oppo_spatial_speaker.a -Lroot/odm/lib64 -Lroot/system/lib64 -lOplusSpatializerAidl -loplus_audiox -lc -o compare
 libs=$out/root/odm/lib64:$out/root/system/lib64:$product/system/lib64:$product/system/lib64/bootstrap:$product/vendor/lib64:$product/system_ext/lib64
+"$clang/clang" "${flags[@]}" -nostdlib -pie -fuse-ld=lld "$crt" "$src/compare_pcm_stream.c" libsheng_oppo_spatial_speaker.a -Lroot/odm/lib64 -Lroot/system/lib64 -lOplusSpatializerAidl -loplus_audiox -lc -o compare_pcm_stream
+qemu-aarch64 -L "$out/root" -E "LD_LIBRARY_PATH=$libs" "$out/root/system/bin/linker64" "$out/compare_pcm_stream" "$out/root/odm/etc/spatializer" > pcm-stream.log 2>&1 || { tail -20 pcm-stream.log; exit 1; }
+grep -a '^PASS: 48 streams' pcm-stream.log
 run() {
     qemu-aarch64 -L "$out/root" -E "LD_LIBRARY_PATH=$libs" "$out/root/system/bin/linker64" "$out/compare" "$@" 3> "$1-$2-$3.pcm" > "$1-$2-$3.log" 2>&1 || { tail -15 "$1-$2-$3.log"; return 1; }
     test "$(stat -c %s "$1-$2-$3.pcm")" = 92160
