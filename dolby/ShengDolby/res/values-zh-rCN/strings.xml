@@ -13,6 +13,7 @@
     <string name="waiting">等待音频服务就绪</string>
     <string name="settings_summary">声音模式、音色与均衡器</string>
     <string name="back">返回</string>
+    <string name="scene_auto">自动</string>
     <string name="sound_mode">声音模式</string>
     <string name="dynamic">动态</string>
     <string name="movie">电影</string>

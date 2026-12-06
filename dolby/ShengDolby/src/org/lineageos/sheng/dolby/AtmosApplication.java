@@ -4,6 +4,10 @@ package org.lineageos.sheng.dolby;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.SharedPreferences;
+import android.media.AudioAttributes;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
 import android.media.audiofx.AudioEffect;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -26,12 +30,16 @@ public final class AtmosApplication extends ContextWrapper {
       EFFECT_HARMAN = 2,
       EFFECT_DOLBY = 3;
   private static final UUID MI_SOUND = UUID.fromString("5b8e36a5-144a-4c38-b1d7-0002a5d5c51b");
+  static final int SCENE_MUSIC = 1, SCENE_MOVIE = 2, SCENE_AUTO = 4;
+  private static final int MI_SCENE_PARAMETER = 15;
+  private static final AudioAttributes MEDIA = new AudioAttributes.Builder()
+      .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build();
   private static final int[] PARAMETERS = {104, 105, 106, 108, 110};
 
   public static final class State {
     public final long version;
     public final boolean requested, active, ready, failed, dialog;
-    public final int selectedEffect;
+    public final int selectedEffect, miScene;
     public final int profile, ieq, dialogAmount;
     public final int[] gains;
     public final ShengTone.State tone;
@@ -48,7 +56,7 @@ public final class AtmosApplication extends ContextWrapper {
         boolean voice,
         int amount,
         int[] bands) {
-      this(v, wanted, on, valid, error, selected, mode, toneMode, voice, amount, bands, null);
+      this(v, wanted, on, valid, error, selected, mode, toneMode, voice, amount, bands, null, -1);
     }
 
     State(
@@ -63,7 +71,8 @@ public final class AtmosApplication extends ContextWrapper {
         boolean voice,
         int amount,
         int[] bands,
-        ShengTone.State toneState) {
+        ShengTone.State toneState, int scene) {
+      miScene = scene;
       version = v;
       requested = wanted;
       active = on;
@@ -134,6 +143,16 @@ public final class AtmosApplication extends ContextWrapper {
     worker = new Handler(thread.getLooper());
     shengTone = new ShengTone(worker, preferences, this::onToneStateChanged);
     serverDeath = () -> worker.post(this::onAudioServerDeath);
+    getSystemService(AudioManager.class).registerAudioPlaybackCallback(
+        new AudioManager.AudioPlaybackCallback() {
+          @Override public void onPlaybackConfigChanged(java.util.List<AudioPlaybackConfiguration> configs) {
+            boolean active = !configs.isEmpty();
+            if (active == playbackActive) return;
+            playbackActive = active;
+            worker.removeCallbacks(restorePlayingScene);
+            if (active) worker.postDelayed(restorePlayingScene, 180);
+          }
+        }, worker);
     worker.post(reconcile);
   }
 
@@ -203,7 +222,7 @@ public final class AtmosApplication extends ContextWrapper {
             old.dialog,
             old.dialogAmount,
             old.gains,
-            value);
+            value, old.miScene);
     publishState();
   }
 
@@ -434,11 +453,88 @@ public final class AtmosApplication extends ContextWrapper {
               dialog,
               amount,
               gains,
-              shengTone.getState(mode));
+              shengTone.getState(mode), mode == EFFECT_XIAOMI ? readSpeakerScene() : -1);
       publishState();
     }
     // The selection is already verified and committed before optional EQ setup.
     if (workerGeneration == requestGeneration) shengTone.activate(mode);
+  }
+
+  private static boolean validScene(int value) {
+    return value == SCENE_AUTO || value == SCENE_MUSIC || value == SCENE_MOVIE;
+  }
+
+  private boolean speakerRouted() {
+    var outputs = getSystemService(AudioManager.class).getAudioDevicesForAttributes(MEDIA);
+    return outputs.size() == 1 && outputs.get(0).getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
+  }
+
+  private int readSpeakerScene() {
+    try {
+      if (miSound == null || !miSound.hasControl() || !miSound.getEnabled() || !speakerRouted()) return -1;
+      int[] value = {-1};
+      if (miSound.getParameter(MI_SCENE_PARAMETER, value) == 1 && validScene(value[0])) return value[0];
+    } catch (RuntimeException error) {
+      Log.w("ShengDolby", "Unable to read speaker scene", error);
+    }
+    return -1;
+  }
+
+  private void publishScene(int value) {
+    State old = state;
+    if (old.miScene == value) return;
+    state = new State(++version, old.requested, old.active, old.ready, old.failed,
+        old.selectedEffect, old.profile, old.ieq, old.dialog, old.dialogAmount, old.gains, old.tone, value);
+    publishState();
+  }
+
+  // Opening a new speaker playback path resets the DSP selector while MiSound
+  // retains its cached mode. Reapply the selected fixed scene on playback changes.
+  private boolean playbackActive;
+  private final Runnable restorePlayingScene = () -> {
+    if (!state.ready || state.selectedEffect != EFFECT_XIAOMI || desiredEffect != EFFECT_XIAOMI
+        || workerGeneration != requestGeneration) return;
+    int scene = readSpeakerScene();
+    if (scene != SCENE_MUSIC && scene != SCENE_MOVIE) return;
+    try {
+      // The vendor library suppresses identical writes even when a new graph
+      // has reverted to the stock music selector. Transition through another
+      // verified stock scene so the fixed selection reaches the new graph.
+      int intermediate = scene == SCENE_MOVIE ? SCENE_MUSIC : SCENE_AUTO;
+      if (miSound.setParameter(MI_SCENE_PARAMETER, intermediate) != AudioEffect.SUCCESS)
+        Log.w("ShengDolby", "Speaker scene transition rejected");
+      if (miSound.setParameter(MI_SCENE_PARAMETER, scene) != AudioEffect.SUCCESS)
+        Log.w("ShengDolby", "Speaker scene restore rejected");
+    } catch (RuntimeException error) {
+      Log.w("ShengDolby", "Unable to restore speaker scene", error);
+    }
+  };
+
+  private final Runnable readScene = () -> {
+    if (state.ready && state.selectedEffect == EFFECT_XIAOMI && desiredEffect == EFFECT_XIAOMI)
+      publishScene(readSpeakerScene());
+  };
+
+  public void refreshSpeakerScene() {
+    if (!worker.hasCallbacks(readScene)) worker.post(readScene);
+  }
+
+  public void setSpeakerScene(int scene) {
+    if (!validScene(scene)) return;
+    final long generation = requestGeneration;
+    worker.post(() -> {
+      if (generation != requestGeneration || generation != workerGeneration || !state.ready
+          || state.selectedEffect != EFFECT_XIAOMI || desiredEffect != EFFECT_XIAOMI) return;
+      int current = readSpeakerScene();
+      if (current < 0 || current == scene) { publishScene(current); return; }
+      try {
+        if (miSound.setParameter(MI_SCENE_PARAMETER, scene) != AudioEffect.SUCCESS)
+          Log.w("ShengDolby", "Speaker scene write rejected");
+      } catch (RuntimeException error) {
+        Log.w("ShengDolby", "Unable to set speaker scene", error);
+      }
+      publishScene(readSpeakerScene());
+    });
   }
 
   private void ensureMiSound(int mode) {

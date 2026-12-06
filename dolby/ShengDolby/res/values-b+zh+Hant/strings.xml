@@ -13,6 +13,7 @@
     <string name="waiting">正在等待音訊服務就緒</string>
     <string name="settings_summary">聲音模式、音色與等化器</string>
     <string name="back">返回</string>
+    <string name="scene_auto">自動</string>
     <string name="sound_mode">聲音模式</string>
     <string name="dynamic">動態</string>
     <string name="movie">電影</string>

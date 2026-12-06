@@ -57,6 +57,7 @@ public final class AtmosActivity extends Activity {
     private long seen = -1;
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
+            if (checkedEffect == MiSoundAudition.XIAOMI) controller.refreshSpeakerScene();
             if (!dragging && seen != controller.getState().version) update();
             handler.postDelayed(this, 400);
         }
@@ -115,6 +116,21 @@ public final class AtmosActivity extends Activity {
         bar.setProgressTintList(colors(accent));
         bar.setProgressBackgroundTintList(colors(tonal));
         bar.setMinHeight(dp(48)); bar.setSplitTrack(false);
+    }
+    private LinearLayout sceneCard;
+    private TextView sceneValue;
+    private static final int[] SCENE_IDS = {AtmosApplication.SCENE_AUTO, AtmosApplication.SCENE_MUSIC, AtmosApplication.SCENE_MOVIE};
+    private static final int[] SCENE_LABELS = {R.string.scene_auto, R.string.music, R.string.movie};
+    private static int sceneIndex(int id) {
+        for (int i = 0; i < SCENE_IDS.length; i++) if (SCENE_IDS[i] == id) return i;
+        return -1;
+    }
+    private void showSceneChoices() {
+        int selected = sceneIndex(controller.getState().miScene);
+        if (selected < 0) return;
+        String[] labels = new String[SCENE_IDS.length];
+        for (int i = 0; i < labels.length; i++) labels[i] = getString(SCENE_LABELS[i]);
+        openChoices(R.string.sound_mode, labels, selected, -1, i -> controller.setSpeakerScene(SCENE_IDS[i]));
     }
     private void showToneDialog() {
         String[] labels = getResources().getStringArray(R.array.tone_labels);
@@ -194,6 +210,17 @@ public final class AtmosActivity extends Activity {
         listenStatus.setPadding(0, dp(12), 0, 0);
         listenStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         power.addView(listenStatus);
+        sceneCard = card(content);
+        LinearLayout sceneRow = new LinearLayout(this);
+        sceneRow.setGravity(Gravity.CENTER_VERTICAL);
+        sceneRow.setMinimumHeight(dp(56));
+        sceneRow.addView(text(R.string.sound_mode, 18, true), new LinearLayout.LayoutParams(0, -2, 1));
+        sceneValue = text(R.string.waiting, 16, false);
+        sceneRow.addView(sceneValue);
+        sceneRow.setFocusable(true);
+        sceneRow.setOnClickListener(v -> showSceneChoices());
+        sceneCard.addView(sceneRow);
+        sceneCard.setVisibility(View.GONE);
         createToneControls(content);
         LinearLayout columns = new LinearLayout(this);
         dolbyColumns = columns;
@@ -288,6 +315,10 @@ public final class AtmosActivity extends Activity {
 
     private void update() {
         AtmosApplication.State state = controller.getState(); seen = state.version; updating = true;
+        int scene = sceneIndex(state.miScene);
+        boolean showScene = scene >= 0 && checkedEffect == MiSoundAudition.XIAOMI && state.selectedEffect == checkedEffect && state.ready;
+        sceneCard.setVisibility(showScene ? View.VISIBLE : View.GONE);
+        if (showScene) sceneValue.setText(SCENE_LABELS[scene]);
         boolean dolbySelected = checkedEffect == MiSoundAudition.DOLBY;
         dolbyColumns.setVisibility(dolbySelected ? View.VISIBLE : View.GONE);
         systemTone.bind(currentTone());

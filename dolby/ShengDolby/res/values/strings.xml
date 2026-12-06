@@ -13,6 +13,7 @@
     <string name="waiting">Waiting for the audio service</string>
     <string name="settings_summary">Sound modes, tone and equalizer</string>
     <string name="back">Back</string>
+    <string name="scene_auto">Auto</string>
     <string name="sound_mode">Sound mode</string>
     <string name="dynamic">Dynamic</string>
     <string name="movie">Movie</string>
