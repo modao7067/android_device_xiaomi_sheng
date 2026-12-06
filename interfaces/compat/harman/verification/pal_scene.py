@@ -92,7 +92,7 @@ class Forte:
         return result
 
 
-def audit(odm):
+def audit(odm, a2dp_codec='CODEC_TYPE_LDAC'):
     xml = (odm/'usecaseKvManager.xml').read_bytes()
     blob = (odm/'acdbdata/Forte/Forte_acdb_cal.acdb').read_bytes()
     assert hashlib.sha256(xml).hexdigest() == KV_HASH and hashlib.sha256(blob).hexdigest() == STOCK
@@ -100,7 +100,7 @@ def audit(odm):
     baseline = stock.scenes()
     results = {}
     for route, codec in [('SPEAKER', None), ('WIRED_HEADPHONE', None), ('USB_HEADSET', None),
-                         ('BLUETOOTH_A2DP', 'CODEC_TYPE_LDAC')]:
+                         ('BLUETOOTH_A2DP', a2dp_codec)]:
         vector = pal_vector(ET.fromstring(xml), 'PAL_DEVICE_OUT_' + route, codec)
         graph, = (g for g in stock.graphs(vector) if (g, 0) in baseline)
         mid, instance, _ = baseline[graph, 0]
@@ -118,4 +118,7 @@ def audit(odm):
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('odm_etc', type=Path)
-    print(json.dumps(audit(p.parse_args().odm_etc), indent=2))
+    p.add_argument('--a2dp-codec', choices=['LDAC', 'LHDC'], default='LDAC',
+                   help='factory PAL codec key for the endpoint under review')
+    args = p.parse_args()
+    print(json.dumps(audit(args.odm_etc, 'CODEC_TYPE_' + args.a2dp_codec), indent=2))
