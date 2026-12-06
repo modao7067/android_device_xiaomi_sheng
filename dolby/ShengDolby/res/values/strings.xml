@@ -1,5 +1,11 @@
 <resources>
     <string name="app_name">Dolby Atmos</string>
+    <string name="sound_effects_title">Sound quality and effects</string>
+    <string name="select_effect">Choose a sound effect</string>
+    <string name="effect_off">Off</string>
+    <string name="effect_xiaomi">Xiaomi Sound</string>
+    <string name="effect_harman">Harman Kardon</string>
+    <string name="effect_listen_hint">Your selected effect stays active after you leave Settings.</string>
     <string name="unsupported_platform">Dolby audio controls are unavailable on this system or device. No audio settings have been changed.</string>
     <string name="switch_label">Use Dolby Atmos</string>
     <string name="enabled">Enabled</string>
@@ -44,4 +50,25 @@
         <item>Balanced</item>
         <item>Warm</item>
     </string-array>
+    <string name="mi_title">Sound preview</string>
+    <string name="mi_on">With effect</string>
+    <string name="mi_off">Without effect</string>
+    <string name="mi_hint">@string/effect_listen_hint</string>
+    <string name="mi_wait">Play music to start the preview.</string>
+    <string name="mi_scope">Use one music player and select the tablet speakers.</string>
+    <string name="mi_permission">Permission to check music playback is missing.</string>
+    <string name="mi_missing">Xiaomi Sound is unavailable on this device.</string>
+    <string name="mi_ready">Choose a sound effect to preview.</string>
+    <string name="mi_changed">Playback has changed. Select the sound effect again.</string>
+    <string name="mi_control">The sound effect cannot be adjusted right now.</string>
+    <string name="mi_pending">Switching sound effects…</string>
+    <string name="mi_read">Listen to the music to compare the sound.</string>
+    <string name="mi_failed">Audition interrupted — %1$s</string>
+    <string name="mi_restore_failed">Could not verify restoration of the initial settings — %1$s</string>
+    <string name="mi_mismatch">Requested scene %1$d, read %2$d.</string>
+    <string name="mi_enable">Effect enable readback mismatch.</string>
+    <string name="mi_read_error">Invalid scene readback (status %1$d, value %2$d).</string>
+    <string name="mi_status_error">%1$s returned %2$d.</string>
+    <string name="mi_harman_pending">Harman Kardon speaker tuning is awaiting device verification.</string>
+    <string name="mi_global_enabled">Xiaomi Sound is enabled for global playback.</string>
 </resources>

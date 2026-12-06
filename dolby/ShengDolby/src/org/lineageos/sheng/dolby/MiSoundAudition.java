@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: Apache-2.0
+package org.lineageos.sheng.dolby;
+
+import android.app.Activity;
+
+/** Binds the picker to the process-owned global effects. Leaving Settings only removes the listener. */
+final class MiSoundAudition {
+    static final int UNKNOWN = AtmosApplication.EFFECT_UNKNOWN, OFF = AtmosApplication.EFFECT_OFF,
+            XIAOMI = AtmosApplication.EFFECT_XIAOMI, HARMAN = AtmosApplication.EFFECT_HARMAN,
+            DOLBY = AtmosApplication.EFFECT_DOLBY;
+    interface Listener { void onState(int selected, String message); }
+    private final Activity activity;
+    private final AtmosApplication controller;
+    private final Listener listener;
+    private final java.util.function.Consumer<AtmosApplication.State> changed = this::render;
+    private boolean started, showHarmanNotice;
+
+    MiSoundAudition(Activity activity, AtmosApplication controller, Listener listener) {
+        this.activity = activity;
+        this.controller = controller;
+        this.listener = listener;
+    }
+
+    void start() {
+        started = true;
+        controller.addListener(changed);
+        render(controller.getState());
+    }
+
+    void choose(int option) {
+        if (!started) return;
+        showHarmanNotice = option == HARMAN;
+        if (showHarmanNotice) { render(controller.getState()); return; }
+        if (option == OFF || option == XIAOMI || option == DOLBY) {
+            listener.onState(UNKNOWN, activity.getString(R.string.mi_pending));
+            controller.setSelectedEffect(option);
+        }
+    }
+
+    private void render(AtmosApplication.State state) {
+        if (!started) return;
+        int selected = state.ready ? state.selectedEffect : UNKNOWN;
+        int message = showHarmanNotice ? R.string.mi_harman_pending : state.failed ? R.string.apply_failed
+                : selected == XIAOMI ? R.string.mi_global_enabled : selected == DOLBY ? R.string.enabled
+                : selected == OFF ? R.string.disabled : R.string.waiting;
+        listener.onState(selected, activity.getString(message));
+    }
+
+    void dismiss() {
+        started = false;
+        controller.removeListener(changed);
+    }
+}

@@ -1,5 +1,11 @@
 <resources>
     <string name="app_name">杜比全景声</string>
+    <string name="sound_effects_title">音质音效</string>
+    <string name="select_effect">选择音效</string>
+    <string name="effect_off">关闭音效</string>
+    <string name="effect_xiaomi">小米音效</string>
+    <string name="effect_harman">哈曼卡顿</string>
+    <string name="effect_listen_hint">离开设置后会保留已选择的音效。</string>
     <string name="unsupported_platform">当前系统或设备不支持杜比音效控制，音频设置保持原样。</string>
     <string name="switch_label">使用杜比全景声</string>
     <string name="enabled">已开启</string>
@@ -44,4 +50,25 @@
         <item>均衡</item>
         <item>温暖</item>
     </string-array>
+    <string name="mi_title">音效试听</string>
+    <string name="mi_on">开启音效</string>
+    <string name="mi_off">关闭音效</string>
+    <string name="mi_hint">@string/effect_listen_hint</string>
+    <string name="mi_wait">请播放音乐以开始试听。</string>
+    <string name="mi_scope">请只用一个播放器，并选择平板扬声器播放。</string>
+    <string name="mi_permission">缺少读取音乐播放信息的权限。</string>
+    <string name="mi_missing">此设备无法使用小米音效。</string>
+    <string name="mi_ready">请选择要试听的音效。</string>
+    <string name="mi_changed">播放方式已改变，请重新选择音效。</string>
+    <string name="mi_control">暂时无法调整音效。</string>
+    <string name="mi_pending">正在切换音效…</string>
+    <string name="mi_read">请聆听音乐，比较音效差异。</string>
+    <string name="mi_failed">试听中断：%1$s</string>
+    <string name="mi_restore_failed">无法确认已恢复试听前的设置：%1$s</string>
+    <string name="mi_mismatch">请求场景 %1$d，实际读回 %2$d。</string>
+    <string name="mi_enable">效果启用状态读回不符。</string>
+    <string name="mi_read_error">场景读回无效（状态 %1$d，数值 %2$d）。</string>
+    <string name="mi_status_error">%1$s 返回 %2$d。</string>
+    <string name="mi_harman_pending">哈曼卡顿的扬声器调音正在适配。</string>
+    <string name="mi_global_enabled">小米音效的全局播放开关已开启。</string>
 </resources>

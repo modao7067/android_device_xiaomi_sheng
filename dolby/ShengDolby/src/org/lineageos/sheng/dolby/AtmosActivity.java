@@ -35,8 +35,14 @@ public final class AtmosActivity extends Activity {
     private final int[] modeDescriptions = {R.string.dynamic_description, R.string.movie_description,
             R.string.music_description, R.string.voice_description, R.string.custom_description};
     private AtmosApplication controller;
-    private MonetSwitch toggle, dialog;
-    private TextView status, modeDescription, toneValue, eqHint, amountValue;
+    private MonetSwitch dialog;
+    private static final int[] EFFECT_TITLES = {R.string.effect_off, R.string.effect_xiaomi,
+            R.string.effect_harman, R.string.app_name};
+    private final Button[] effectCards = new Button[EFFECT_TITLES.length];
+    private int checkedEffect = MiSoundAudition.UNKNOWN;
+    private TextView listenStatus;
+    private MiSoundAudition audition;
+    private TextView modeDescription, toneValue, eqHint, amountValue;
     private RadioGroup profiles;
     private final RadioButton[] modeButtons = new RadioButton[5];
     private final SeekBar[] bands = new SeekBar[5];
@@ -160,7 +166,7 @@ public final class AtmosActivity extends Activity {
             android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom); return insets;
         });
-        Toolbar toolbar = new Toolbar(this); toolbar.setTitle(R.string.app_name);
+        Toolbar toolbar = new Toolbar(this); toolbar.setTitle(R.string.sound_effects_title);
         toolbar.setTitleTextColor(primary); toolbar.setNavigationIcon(R.drawable.ic_arrow_back);
         toolbar.setNavigationContentDescription(R.string.back);
         toolbar.setNavigationOnClickListener(view -> finish());
@@ -173,11 +179,33 @@ public final class AtmosActivity extends Activity {
         LinearLayout content = column();
         outer.addView(content, new LinearLayout.LayoutParams(width > 936 ? dp(888) : -1, -2));
         LinearLayout power = card(content);
-        power.setBackground(shape(tonal));
-        toggle = new MonetSwitch(this,true,accent,onAccent,surface,outline,colors(onTonal)); toggle.setText(R.string.switch_label);
-        toggle.setMinHeight(dp(48)); power.addView(toggle, new LinearLayout.LayoutParams(-1, -2));
-        status = text(R.string.waiting, 14, false); status.setTextColor(onTonal); power.addView(status);
-        toggle.setOnCheckedChangeListener((button, enabled) -> { if (!updating) controller.setRequested(enabled); });
+        heading(power, R.string.select_effect);
+        int columnsPerRow = width >= 600 && getResources().getConfiguration().fontScale <= 1.6f ? 2 : 1;
+        int[] order = {MiSoundAudition.DOLBY, MiSoundAudition.XIAOMI, MiSoundAudition.HARMAN, MiSoundAudition.OFF};
+        LinearLayout effectRow = null;
+        for (int i = 0; i < order.length; i++) {
+            if (i % columnsPerRow == 0) {
+                effectRow = new LinearLayout(this);
+                power.addView(effectRow);
+            }
+            int option = order[i];
+            Button button = new Button(this);
+            effectCards[option] = button;
+            roundedButton(button);
+            button.setTextSize(18);
+            button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            button.setMinHeight(dp(72));
+            LinearLayout.LayoutParams tile = new LinearLayout.LayoutParams(0, -2, 1);
+            if (i % columnsPerRow != 0) tile.setMarginStart(dp(10));
+            if (i >= columnsPerRow) tile.topMargin = dp(8);
+            effectRow.addView(button, tile);
+            button.setOnClickListener(v -> { if (audition != null) audition.choose(option); });
+        }
+        drawSelection(MiSoundAudition.UNKNOWN);
+        listenStatus = text(R.string.waiting, 14, false);
+        listenStatus.setPadding(0, dp(12), 0, 0);
+        listenStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        power.addView(listenStatus);
         LinearLayout columns = new LinearLayout(this);
         boolean wide = width >= 840;
         columns.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL); content.addView(columns);
@@ -258,10 +286,7 @@ public final class AtmosActivity extends Activity {
     }
     private void update() {
         AtmosApplication.State state = controller.getState(); seen = state.version; updating = true;
-        toggle.setChecked(state.requested);
-        status.setText(state.failed ? R.string.apply_failed : !state.requested ? R.string.disabled
-                : state.active ? R.string.enabled : R.string.waiting);
-        boolean controls = state.ready && state.requested;
+        boolean controls = checkedEffect == MiSoundAudition.DOLBY && state.ready && state.active;
         for (int i = 0; i < modes.length; i++) {
             modeButtons[i].setEnabled(controls); modeButtons[i].setChecked(state.profile == modes[i]);
             if (state.profile == modes[i]) modeDescription.setText(modeDescriptions[i]);
@@ -279,6 +304,34 @@ public final class AtmosActivity extends Activity {
         }
         reset.setEnabled(controls); updating = false;
     }
-    @Override public void onResume() { super.onResume(); handler.post(refresh); }
-    @Override public void onPause() { handler.removeCallbacks(refresh); super.onPause(); }
+    private void drawSelection(int selected) {
+        checkedEffect = selected;
+        for (int i = 0; i < effectCards.length; i++) {
+            Button button = effectCards[i];
+            boolean checked = i == selected;
+            String label = getString(EFFECT_TITLES[i]);
+            button.setText(checked ? "✓  " + label : label);
+            button.setSelected(checked);
+            button.setTextColor(checked ? onAccent : secondary);
+            button.setBackgroundTintList(ColorStateList.valueOf(checked ? accent : blend(surface, primary, .07f)));
+        }
+    }
+
+    @Override public void onResume() {
+        super.onResume();
+        audition = new MiSoundAudition(this, controller, (selected, message) -> {
+            if (selected != checkedEffect) { drawSelection(selected); update(); }
+            if (!message.contentEquals(listenStatus.getText())) listenStatus.setText(message);
+        });
+        audition.start();
+        handler.post(refresh);
+    }
+
+    @Override public void onPause() {
+        audition.dismiss();
+        audition = null;
+        drawSelection(MiSoundAudition.UNKNOWN);
+        handler.removeCallbacks(refresh);
+        super.onPause();
+    }
 }

@@ -1,0 +1,74 @@
+<resources>
+    <string name="app_name">杜比全景聲</string>
+    <string name="sound_effects_title">音質與音效</string>
+    <string name="select_effect">選擇音效</string>
+    <string name="effect_off">關閉音效</string>
+    <string name="effect_xiaomi">小米音效</string>
+    <string name="effect_harman">哈曼卡頓</string>
+    <string name="effect_listen_hint">離開設定後會保留所選的音效。</string>
+    <string name="unsupported_platform">此系統或裝置不支援杜比音效控制，音訊設定維持原樣。</string>
+    <string name="switch_label">使用杜比全景聲</string>
+    <string name="enabled">已開啟</string>
+    <string name="disabled">已關閉</string>
+    <string name="waiting">正在等待音訊服務就緒</string>
+    <string name="settings_summary">聲音模式、音色與等化器</string>
+    <string name="back">返回</string>
+    <string name="sound_mode">聲音模式</string>
+    <string name="dynamic">動態</string>
+    <string name="movie">電影</string>
+    <string name="music">音樂</string>
+    <string name="voice">人聲</string>
+    <string name="custom">自訂</string>
+    <string name="dynamic_description">依播放內容自動調整音效。</string>
+    <string name="movie_description">增添電影的空間感，讓對白更清晰。</string>
+    <string name="music_description">適合聆聽音樂的均衡音色。</string>
+    <string name="voice_description">讓人聲與對白更清晰。</string>
+    <string name="custom_description">使用下方的等化器調出喜歡的聲音。</string>
+    <string name="sound_tuning">音效調整</string>
+    <string name="tone">音色</string>
+    <string name="detailed">清晰</string>
+    <string name="dialog_enhancement">人聲增強</string>
+    <string name="dialog_strength">人聲增強程度</string>
+    <string name="strength">強度</string>
+    <string name="strength_percent">強度 · %1$d%%</string>
+    <string name="equalizer">等化器</string>
+    <string name="eq_hint">選擇「自訂」模式即可調整等化器。</string>
+    <string name="eq_description">調整從低音到高音的五個頻段。</string>
+    <string name="bass">低音</string>
+    <string name="low_mid">中低音</string>
+    <string name="mid">中音</string>
+    <string name="high_mid">中高音</string>
+    <string name="treble">高音</string>
+    <string name="zero_db">0 dB</string>
+    <string name="reset_profile">還原此模式的預設值</string>
+    <string name="reset">還原</string>
+    <string name="reset_description">要將此模式的音色、人聲增強與等化器還原為預設值嗎？</string>
+    <string name="apply_failed">無法套用，請重新調整此選項。</string>
+    <string-array name="tone_labels">
+        <item>關閉</item>
+        <item>清晰</item>
+        <item>均衡</item>
+        <item>溫暖</item>
+    </string-array>
+    <string name="mi_title">音效試聽</string>
+    <string name="mi_on">開啟音效</string>
+    <string name="mi_off">關閉音效</string>
+    <string name="mi_hint">@string/effect_listen_hint</string>
+    <string name="mi_wait">請播放音樂以開始試聽。</string>
+    <string name="mi_scope">請只用一個播放器，並選擇平板揚聲器播放。</string>
+    <string name="mi_permission">缺少讀取音樂播放資訊的權限。</string>
+    <string name="mi_missing">此裝置無法使用小米音效。</string>
+    <string name="mi_ready">請選擇要試聽的音效。</string>
+    <string name="mi_changed">播放方式已變更，請重新選擇音效。</string>
+    <string name="mi_control">目前無法調整音效。</string>
+    <string name="mi_pending">正在切換音效…</string>
+    <string name="mi_read">請聆聽音樂，比較音效差異。</string>
+    <string name="mi_failed">試聽中斷：%1$s</string>
+    <string name="mi_restore_failed">無法確認是否已還原試聽前的設定：%1$s</string>
+    <string name="mi_mismatch">要求的場景為 %1$d，實際讀取到 %2$d。</string>
+    <string name="mi_enable">讀取到的音效啟用狀態與預期不符。</string>
+    <string name="mi_read_error">無法讀取有效的場景設定（狀態 %1$d，數值 %2$d）。</string>
+    <string name="mi_status_error">%1$s 傳回 %2$d。</string>
+    <string name="mi_harman_pending">哈曼卡頓的揚聲器調音正在適配。</string>
+    <string name="mi_global_enabled">小米音效的全域播放開關已開啟。</string>
+</resources>
