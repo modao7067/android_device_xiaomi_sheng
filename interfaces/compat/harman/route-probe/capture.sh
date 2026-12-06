@@ -8,12 +8,12 @@ shell() { "${adb[@]}" shell "$@"; }
 [[ $(shell getprop ro.product.device | tr -d '\r') == sheng ]]
 mkdir "$out"; cd "$out"
 shell getprop ro.build.fingerprint > fingerprint.txt
-shell cmd audio get-min-volume 3 > min.txt
+shell cmd audio get-max-volume 3 > max.txt
 shell cmd audio get-stream-volume 3 > initial.txt
-min=$(sed -nE 's/^AudioManager\.getStreamMinVolume\(3\) -> ([0-9]+)\r?$/\1/p' min.txt)
+max=$(sed -nE 's/^AudioManager\.getStreamMaxVolume\(3\) -> ([0-9]+)\r?$/\1/p' max.txt)
 initial=$(sed -nE 's/^AudioManager\.getStreamVolume\(3\) -> ([0-9]+)\r?$/\1/p' initial.txt)
-if [[ -z $min || $min != "$initial" ]]; then
-    echo "Set media to its minimum on the chosen endpoint before starting." >&2
+if [[ $max != 25 || $initial != 1 ]]; then
+    echo "Set the selected endpoint to media volume 1/25 with cmd audio set-volume 3 1 before starting." >&2
     exit 1
 fi
 shell dumpsys audio > audio-before.txt

@@ -39,8 +39,8 @@ public final class RouteProbe extends Activity {
         status.setText("sheng · " + route + "\n14 s · Back to stop");
         setContentView(status);
         try {
-            if (!atMinimum() || audio.isMusicActive() || audio.getMode() != AudioManager.MODE_NORMAL) {
-                end("ABORT require idle media, normal audio mode and minimum media index");
+            if (!atProbeVolume() || audio.isMusicActive() || audio.getMode() != AudioManager.MODE_NORMAL) {
+                end("ABORT require idle media, normal audio mode and unmuted media volume 1/25");
                 return;
             }
             // One bounded buffer. Even a stalled UI cannot loop the stimulus.
@@ -65,9 +65,10 @@ public final class RouteProbe extends Activity {
         } catch (RuntimeException failure) { end("ABORT " + failure); }
     }
 
-    private boolean atMinimum() {
+    private boolean atProbeVolume() {
         int stream = AudioManager.STREAM_MUSIC;
-        return audio.getStreamVolume(stream) == audio.getStreamMinVolume(stream);
+        return audio.getStreamVolume(stream) == 1 && audio.getStreamMaxVolume(stream) == 25
+                && !audio.isStreamMute(stream);
     }
 
     private boolean matches(int type) {
@@ -84,7 +85,7 @@ public final class RouteProbe extends Activity {
         try {
             long elapsed = SystemClock.elapsedRealtime() - start;
             List<AudioDeviceInfo> outputs = track.getRoutedDevices();
-            if (!atMinimum() || audio.getMode() != AudioManager.MODE_NORMAL) {
+            if (!atProbeVolume() || audio.getMode() != AudioManager.MODE_NORMAL) {
                 end("ABORT media index or mode changed");
                 return;
             }
@@ -105,7 +106,7 @@ public final class RouteProbe extends Activity {
             }
             Log.i(TAG, "route=" + route + " type=" + outputs.get(0).getType() + " port=" + port
                     + " session=" + track.getAudioSessionId() + " frame=" + frame
-                    + " mediaMin=" + audio.getStreamMinVolume(AudioManager.STREAM_MUSIC));
+                    + " mediaVolume=1/25");
             if (frame < lastFrame) { end("ABORT playback position reset"); return; }
             lastFrame = frame;
             if (elapsed >= 12000) {
