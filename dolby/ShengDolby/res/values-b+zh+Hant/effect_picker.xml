@@ -12,4 +12,8 @@
     <string name="histen_unavailable">暫不可用</string>
     <string name="histen_unreadable">無法讀取預熱狀態</string>
     <string name="histen_read_denied">無權限讀取預熱狀態</string>
+    <string name="bose_program">K90 經典揚聲器模式</string>
+    <string name="bose_default">預設</string>
+    <string name="bose_bass">低音增強</string>
+    <string name="bose_clear_voice">清晰人聲</string>
 </resources>

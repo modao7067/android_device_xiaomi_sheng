@@ -36,14 +36,12 @@ public final class AtmosActivity extends Activity {
             R.string.music_description, R.string.voice_description, R.string.custom_description};
     private AtmosApplication controller;
     private MonetSwitch dialog;
-    // UI-only row until a Bose implementation and configuration have been verified.
-    private static final int BOSE_UNAVAILABLE = -2;
     private static final int[] EFFECT_TITLES = {R.string.effect_off, R.string.effect_xiaomi,
-            R.string.effect_harman, R.string.app_name, R.string.effect_oreality, R.string.effect_histen, R.string.effect_viper};
+            R.string.effect_harman, R.string.app_name, R.string.effect_oreality, R.string.effect_histen, R.string.effect_viper, R.string.effect_bose};
     private TextView effectValue;
     private android.app.Dialog selectionPage;
     private android.app.Dialog effectPicker;
-    private int pickerHint, pickerHistenHint, pickerViperHint, pickerSelection;
+    private int pickerHint, pickerHistenHint, pickerViperHint, pickerBoseHint, pickerSelection;
     private HistenStatus pickerHistenStatus;
     private int checkedEffect = MiSoundAudition.UNKNOWN;
     private TextView listenStatus;
@@ -63,10 +61,12 @@ public final class AtmosActivity extends Activity {
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
             if (checkedEffect == MiSoundAudition.XIAOMI) controller.refreshSpeakerScene();
-            if (!dragging && seen != controller.getState().version) update();
+            audition.refreshBoseAvailability();
+            if (!dragging && (seen != controller.getState().version
+                    || (checkedEffect == MiSoundAudition.BOSE && shownBoseProgram != currentBoseProgram()))) update();
             if (effectPicker != null && effectPicker.isShowing()
                     && (pickerHint != controller.oRealityRouteHint() || pickerHistenHint != controller.histenRouteHint()
-                        || pickerViperHint != controller.viperRouteHint()
+                        || pickerViperHint != controller.viperRouteHint() || pickerBoseHint != controller.boseAvailabilityHint()
                         || pickerHistenStatus != controller.getState().histen || pickerSelection != checkedEffect)) {
                 effectPicker.dismiss();
                 showEffects();
@@ -130,7 +130,31 @@ public final class AtmosActivity extends Activity {
         bar.setMinHeight(dp(48)); bar.setSplitTrack(false);
     }
     private LinearLayout sceneCard;
-    private TextView sceneValue;
+    private TextView sceneLabel, sceneValue;
+    private android.app.Dialog bosePrograms;
+    private int shownBoseProgram = -1;
+    // K90 Classic speaker DAP programs, in controller ID order (not separate effects).
+    private static final int[] BOSE_PROGRAMS = {R.string.bose_default, R.string.bose_bass, R.string.bose_clear_voice};
+
+    private int currentBoseProgram() {
+        AtmosApplication.State state = controller.getState();
+        if (checkedEffect != MiSoundAudition.BOSE || state.selectedEffect != MiSoundAudition.BOSE
+                || !state.ready || state.failed || controller.boseAvailabilityHint() != 0) return -1;
+        int program = controller.getBoseProgram();
+        return program >= 0 && program < BOSE_PROGRAMS.length ? program : -1;
+    }
+
+    private void showBosePrograms() {
+        int selected = currentBoseProgram();
+        if (selected < 0) return;
+        String[] labels = new String[BOSE_PROGRAMS.length];
+        for (int i = 0; i < labels.length; i++) labels[i] = getString(BOSE_PROGRAMS[i]);
+        openChoices(R.string.bose_program, labels, selected, null, i -> {
+            if (currentBoseProgram() >= 0) controller.setBoseProgram(i);
+        });
+        bosePrograms = selectionPage;
+    }
+
     private static final int[] SCENE_IDS = {AtmosApplication.SCENE_AUTO, AtmosApplication.SCENE_MUSIC, AtmosApplication.SCENE_MOVIE};
     private static final int[] SCENE_LABELS = {R.string.scene_auto, R.string.music, R.string.movie};
     private static int sceneIndex(int id) {
@@ -226,11 +250,15 @@ public final class AtmosActivity extends Activity {
         LinearLayout sceneRow = new LinearLayout(this);
         sceneRow.setGravity(Gravity.CENTER_VERTICAL);
         sceneRow.setMinimumHeight(dp(56));
-        sceneRow.addView(text(R.string.sound_mode, 18, true), new LinearLayout.LayoutParams(0, -2, 1));
+        sceneLabel = text(R.string.sound_mode, 18, true);
+        sceneRow.addView(sceneLabel, new LinearLayout.LayoutParams(0, -2, 1));
         sceneValue = text(R.string.waiting, 16, false);
         sceneRow.addView(sceneValue);
         sceneRow.setFocusable(true);
-        sceneRow.setOnClickListener(v -> showSceneChoices());
+        sceneRow.setOnClickListener(v -> {
+            if (checkedEffect == MiSoundAudition.BOSE) showBosePrograms();
+            else if (checkedEffect == MiSoundAudition.XIAOMI) showSceneChoices();
+        });
         sceneCard.addView(sceneRow);
         sceneCard.setVisibility(View.GONE);
         createToneControls(content);
@@ -329,8 +357,14 @@ public final class AtmosActivity extends Activity {
         AtmosApplication.State state = controller.getState(); seen = state.version; updating = true;
         int scene = sceneIndex(state.miScene);
         boolean showScene = scene >= 0 && checkedEffect == MiSoundAudition.XIAOMI && state.selectedEffect == checkedEffect && state.ready;
-        sceneCard.setVisibility(showScene ? View.VISIBLE : View.GONE);
-        if (showScene) sceneValue.setText(SCENE_LABELS[scene]);
+        int boseProgram = currentBoseProgram();
+        if (bosePrograms != null && (boseProgram < 0 || boseProgram != shownBoseProgram)) bosePrograms.dismiss();
+        shownBoseProgram = boseProgram;
+        sceneCard.setVisibility(showScene || boseProgram >= 0 ? View.VISIBLE : View.GONE);
+        if (showScene || boseProgram >= 0) {
+            sceneLabel.setText(showScene ? R.string.sound_mode : R.string.bose_program);
+            sceneValue.setText(showScene ? SCENE_LABELS[scene] : BOSE_PROGRAMS[boseProgram]);
+        }
         boolean dolbySelected = checkedEffect == MiSoundAudition.DOLBY;
         dolbyColumns.setVisibility(dolbySelected ? View.VISIBLE : View.GONE);
         systemTone.bind(currentTone());
@@ -359,21 +393,17 @@ public final class AtmosActivity extends Activity {
     }
 
     private void showEffects() {
-        int[] order = {MiSoundAudition.DOLBY, MiSoundAudition.XIAOMI, MiSoundAudition.HARMAN, MiSoundAudition.OREALITY, MiSoundAudition.HISTEN, MiSoundAudition.VIPER, BOSE_UNAVAILABLE, MiSoundAudition.OFF};
+        int[] order = {MiSoundAudition.DOLBY, MiSoundAudition.XIAOMI, MiSoundAudition.HARMAN, MiSoundAudition.OREALITY, MiSoundAudition.HISTEN, MiSoundAudition.VIPER, MiSoundAudition.BOSE, MiSoundAudition.OFF};
         String[] names = new String[order.length];
         pickerHint = controller.oRealityRouteHint();
         pickerHistenHint = controller.histenRouteHint();
         pickerViperHint = controller.viperRouteHint();
+        pickerBoseHint = controller.boseAvailabilityHint();
         pickerHistenStatus = controller.getState().histen;
         pickerSelection = checkedEffect;
         int checked = -1;
         boolean[] unavailable = new boolean[order.length];
         for (int i = 0; i < order.length; i++) {
-            if (order[i] == BOSE_UNAVAILABLE) {
-                names[i] = getString(R.string.effect_picker_unavailable, getString(R.string.effect_bose));
-                unavailable[i] = true;
-                continue;
-            }
             names[i] = getString(EFFECT_TITLES[order[i]]);
             int hint = 0;
             if (order[i] == MiSoundAudition.HARMAN)
@@ -381,7 +411,9 @@ public final class AtmosActivity extends Activity {
             else if (order[i] == MiSoundAudition.OREALITY) hint = pickerHint;
             else if (order[i] == MiSoundAudition.HISTEN) hint = pickerHistenHint;
             else if (order[i] == MiSoundAudition.VIPER) hint = pickerViperHint;
+            else if (order[i] == MiSoundAudition.BOSE) hint = pickerBoseHint;
             if (hint != 0) { unavailable[i] = true; names[i] = getString(hint, names[i]); }
+            if (order[i] == MiSoundAudition.BOSE && hint != 0) continue;
             if (order[i] == checkedEffect) {
                 if (order[i] == MiSoundAudition.HISTEN && pickerHistenStatus != HistenStatus.ACTIVE) {
                     if (hint == 0) names[i] = getString(R.string.histen_picker_status, names[i],
@@ -448,6 +480,7 @@ public final class AtmosActivity extends Activity {
         sheet.setContentView(page);
         sheet.setOnDismissListener(d -> {
             if (selectionPage == sheet) selectionPage = null;
+            if (bosePrograms == sheet) bosePrograms = null;
             if (effectPicker == sheet) effectPicker = null;
         });
         sheet.getWindow().setWindowAnimations(R.style.ShengPickerMotion);

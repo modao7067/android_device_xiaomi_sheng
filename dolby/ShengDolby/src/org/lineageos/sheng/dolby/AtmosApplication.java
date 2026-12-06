@@ -33,7 +33,7 @@ public final class AtmosApplication extends ContextWrapper {
       EFFECT_DOLBY = 3,
       EFFECT_OREALITY = 4,
       EFFECT_HISTEN = 5,
-      EFFECT_VIPER = 6;
+      EFFECT_VIPER = 6, EFFECT_BOSE = 7;
   private static final UUID MI_SOUND = UUID.fromString("5b8e36a5-144a-4c38-b1d7-0002a5d5c51b");
   static final int SCENE_MUSIC = 1, SCENE_MOVIE = 2, SCENE_AUTO = 4;
   private static final int MI_SCENE_PARAMETER = 15;
@@ -101,6 +101,10 @@ public final class AtmosApplication extends ContextWrapper {
   private int desiredEffect, committedEffect;
   private volatile long requestGeneration;
   private long workerGeneration;
+  private final BoseClassic bose;
+  private int desiredBoseProgram;
+  private volatile int verifiedBoseProgram;
+  private volatile int boseRouteHint = R.string.effect_picker_unavailable;
   private int desiredProfile;
   private boolean restored;
   private SharedPreferences preferences;
@@ -127,7 +131,7 @@ public final class AtmosApplication extends ContextWrapper {
     try { routedEffect.serverDied(); }
     catch (RuntimeException error) { Log.w("ShengDolby", "Release after server death", error); }
     headphonesRegistered = speakerRegistered = histenRegistered = hvsRegistered = viperRegistered = false;
-    oRealityRouteHint = histenRouteHint = viperRouteHint = R.string.effect_picker_unavailable;
+    oRealityRouteHint = histenRouteHint = boseRouteHint = viperRouteHint = R.string.effect_picker_unavailable;
     if (effect != null) {
       try {
         effect.release();
@@ -151,6 +155,10 @@ public final class AtmosApplication extends ContextWrapper {
   public AtmosApplication(Context context) {
     super(context);
     preferences = createDeviceProtectedStorageContext().getSharedPreferences("atmos", MODE_PRIVATE);
+    bose = new BoseClassic(preferences);
+    desiredBoseProgram = preferences.getInt("bose.program", 0);
+    if (!BoseClassic.valid(desiredBoseProgram)) desiredBoseProgram = 0;
+    verifiedBoseProgram = desiredBoseProgram;
     int legacy = preferences.getBoolean("enabled", true) ? EFFECT_DOLBY : EFFECT_OFF;
     committedEffect = preferences.getInt("selected_effect", legacy);
     if (!supported(committedEffect)) committedEffect = legacy;
@@ -199,7 +207,7 @@ public final class AtmosApplication extends ContextWrapper {
       try {
         getSystemService(AudioManager.class).addOnDevicesForAttributesChangedListener(
             MEDIA, worker::post, (attributes, devices) -> {
-              if (isRouted(desiredEffect)) applyEffect();
+              if (isRouted(desiredEffect) || desiredEffect == EFFECT_BOSE) applyEffect();
               else availableImplementation(desiredEffect);
             });
         monitoringRoute = true;
@@ -210,6 +218,18 @@ public final class AtmosApplication extends ContextWrapper {
     });
   }
 
+  int boseAvailabilityHint() { return boseRouteHint; }
+  int getBoseProgram() { return verifiedBoseProgram; }
+  void setBoseProgram(int program) {
+    if (!BoseClassic.valid(program)) return;
+    long generation = requestGeneration;
+    worker.post(() -> {
+      if (workerGeneration != generation || generation != requestGeneration || desiredEffect != EFFECT_BOSE
+          || state.selectedEffect != EFFECT_BOSE || !speakerRouted()) return;
+      desiredBoseProgram = program;
+      applyEffect();
+    });
+  }
   int oRealityRouteHint() { return oRealityRouteHint; }
 
   int histenRouteHint() { return histenRouteHint; }
@@ -262,6 +282,7 @@ public final class AtmosApplication extends ContextWrapper {
     histenRouteHint = histen != null ? 0 : output == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
         || output == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || !(histenRegistered || hvsRegistered)
         ? R.string.effect_picker_unavailable : R.string.effect_picker_speaker;
+    boseRouteHint = speakerOnlyHint(effect != null && effect.hasControl(), output);
     viperRouteHint = speakerOnlyHint(viperRegistered, output);
     if (mode == EFFECT_VIPER && viperRouteHint == 0) return RoutedEffect.VIPER_SPEAKER;
     if (mode == EFFECT_HISTEN) return histen;
@@ -386,7 +407,7 @@ public final class AtmosApplication extends ContextWrapper {
   }
 
   private static boolean supported(int mode) {
-    return mode == EFFECT_DOLBY || mode == EFFECT_XIAOMI || isRouted(mode) || mode == EFFECT_OFF;
+    return mode == EFFECT_DOLBY || mode == EFFECT_BOSE || mode == EFFECT_XIAOMI || isRouted(mode) || mode == EFFECT_OFF;
   }
 
   static boolean supportsTone(int mode) {
@@ -570,7 +591,12 @@ public final class AtmosApplication extends ContextWrapper {
     synchronized (this) {
       if (workerGeneration != requestGeneration) return;
       // Keep the user's routed effect selection across a transient empty or unsupported route.
-      boolean suspended = mode == EFFECT_OFF && isRouted(desiredEffect);
+      boolean suspended = mode == EFFECT_OFF && (isRouted(desiredEffect) || desiredEffect == EFFECT_BOSE);
+      if (mode == EFFECT_BOSE && desiredBoseProgram != verifiedBoseProgram) {
+        if (!preferences.edit().putInt("bose.program", desiredBoseProgram).commit())
+          throw new IllegalStateException("Unable to save verified Bose program");
+        verifiedBoseProgram = desiredBoseProgram;
+      }
       if (!suspended && (mode != committedEffect || !preferences.contains("selected_effect"))) {
         if (!preferences
             .edit()
@@ -761,7 +787,7 @@ public final class AtmosApplication extends ContextWrapper {
     });
     engine.setEnableStatusListener((unused, enabled) -> {
       if (engine != effect && engine != miSound && !routedEffect.owns(engine)) return;
-      boolean wanted = (engine == effect && desiredEffect == EFFECT_DOLBY)
+      boolean wanted = (engine == effect && (desiredEffect == EFFECT_DOLBY || (desiredEffect == EFFECT_BOSE && boseRouteHint == 0)))
           || (engine == miSound && desiredEffect == EFFECT_XIAOMI)
           || (routedEffect.owns(engine) && isRouted(desiredEffect));
       if (enabled != wanted) worker.post(reconcile);
@@ -802,7 +828,9 @@ public final class AtmosApplication extends ContextWrapper {
         audio.getStreamMinVolume(AudioManager.STREAM_MUSIC), audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
   }
 
+  private static boolean usesDap(int selection) { return selection == EFFECT_DOLBY || selection == EFFECT_BOSE; }
   private void applyMode(int selection) {
+    if (selection != EFFECT_BOSE) bose.restore(effect);
     if (!isRouted(selection)) routedEffect.stop();
     if (selection == EFFECT_XIAOMI) {
       setDolbyEnabled(false);
@@ -810,7 +838,11 @@ public final class AtmosApplication extends ContextWrapper {
     } else {
       // Disable MiSound before changing DAP so both engines never overlap.
       setMiSoundEnabled(false);
-      setDolbyEnabled(selection == EFFECT_DOLBY);
+      setDolbyEnabled(usesDap(selection));
+      if (selection == EFFECT_BOSE) {
+        if (!speakerRouted()) throw new IllegalStateException("Bose requires internal speakers");
+        bose.apply(effect, desiredBoseProgram);
+      }
       if (isRouted(selection)) routedEffect.enable(selection);
     }
   }
@@ -824,8 +856,9 @@ public final class AtmosApplication extends ContextWrapper {
     if (isRouted(selection)) {
       if (!routedEffect.verified(selection)) return false;
     } else if (routedEffect.present()) return false;
-    return dapEngine == (selection == EFFECT_DOLBY)
-        && dapInstance == (selection == EFFECT_DOLBY)
+    return dapEngine == usesDap(selection)
+        && dapInstance == usesDap(selection)
+        && (selection != EFFECT_BOSE || (speakerRouted() && bose.matches(effect, desiredBoseProgram)))
         && miEngine == (selection == EFFECT_XIAOMI);
   }
 
@@ -844,6 +877,9 @@ public final class AtmosApplication extends ContextWrapper {
     finishSelection(mode, failed);
   }
 
+  private boolean unavailable(int selection, UUID target) {
+    return (selection == EFFECT_BOSE && boseRouteHint != 0) || (isRouted(selection) && target == null);
+  }
   private void applyEffect() {
     worker.removeCallbacks(reconcile);
     if (workerGeneration != requestGeneration) return;
@@ -861,12 +897,12 @@ public final class AtmosApplication extends ContextWrapper {
       }
       refreshRoutedRegistry();
       UUID target = availableImplementation(desiredEffect);
-      boolean rejected = isRouted(desiredEffect) && target == null && desiredEffect != committedEffect;
+      boolean rejected = unavailable(desiredEffect, target) && desiredEffect != committedEffect;
       if (rejected) {
         desiredEffect = committedEffect;
         target = availableImplementation(desiredEffect);
       }
-      switchAndVerify(isRouted(desiredEffect) && target == null ? EFFECT_OFF : desiredEffect, rejected);
+      switchAndVerify(unavailable(desiredEffect, target) ? EFFECT_OFF : desiredEffect, rejected);
     } catch (android.os.RemoteException | RuntimeException failure) {
       try { routedEffect.stop(); }
       catch (RuntimeException cleanup) { failure.addSuppressed(cleanup); }
@@ -878,7 +914,7 @@ public final class AtmosApplication extends ContextWrapper {
           && effect != null) {
         desiredEffect = committedEffect;
         try {
-          int rollbackMode = isRouted(desiredEffect) && availableImplementation(desiredEffect) == null
+          int rollbackMode = unavailable(desiredEffect, availableImplementation(desiredEffect))
               ? EFFECT_OFF : desiredEffect;
           switchAndVerify(rollbackMode, true);
         } catch (RuntimeException rollback) {
