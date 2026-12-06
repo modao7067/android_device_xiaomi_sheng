@@ -33,7 +33,12 @@ final class OppoSpatialStatus {
     }
 
     boolean advancing(OppoSpatialStatus prior) {
-        return sameOutput(prior) && device == 2 && prior.device == 2 && flags == 1
+        return advancing(prior, 2);
+    }
+
+    boolean advancing(OppoSpatialStatus prior, int expectedDevice) {
+        return sameOutput(prior) && device == expectedDevice && prior.device == expectedDevice && flags == 1
+                && prior.flags == 1
                 && cap > 0 && frames > prior.frames;
     }
 

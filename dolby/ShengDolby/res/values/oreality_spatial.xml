@@ -3,10 +3,11 @@
     <string name="spatial_external">%1$s is already enabled in system speaker settings</string>
     <string name="spatial_muted">Media is muted</string>
     <string name="spatial_busy">Spatializer unavailable or in use. Retrying…</string>
-    <string name="spatial_attach">Waiting for speaker output</string>
+    <string name="spatial_attach">Waiting for audio output</string>
     <string name="spatial_wait_play">Waiting for media playback</string>
     <string name="spatial_no_frames">Starting spatial audio…</string>
     <string name="spatial_format">Current playback format is unsupported</string>
     <string name="spatial_wet">Spatial audio is on</string>
     <string name="spatial_unverified">Connecting to the audio output…</string>
+    <string name="spatial_route">%1$s requires the built-in speaker or identified Bluetooth headphones</string>
 </resources>

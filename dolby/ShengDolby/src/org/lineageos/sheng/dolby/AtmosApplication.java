@@ -102,7 +102,6 @@ public final class AtmosApplication extends ContextWrapper {
   private volatile long requestGeneration;
   private long workerGeneration;
   private final OppoSpatial spatial;
-  private volatile boolean spatialWanted;
   private final BoseClassic bose;
   private int desiredBoseProgram;
   private volatile int verifiedBoseProgram;
@@ -172,7 +171,6 @@ public final class AtmosApplication extends ContextWrapper {
     thread.start();
     worker = new Handler(thread.getLooper());
     spatial = new OppoSpatial(this, worker, MEDIA, preferences);
-    spatialWanted = preferences.getBoolean("oreality.spatial", false);
     routedEffect = new RoutedEffect(this::availableImplementation, () -> hvsEndpoint, this::speakerLevel, this::watch);
     shengTone = new ShengTone(worker, preferences, this::onToneStateChanged);
     serverDeath = () -> worker.post(this::onAudioServerDeath);
@@ -231,18 +229,21 @@ public final class AtmosApplication extends ContextWrapper {
     });
   }
 
-  boolean spatialWanted() { return spatialWanted; }
+  String spatialKey() { return spatial.requestKey; }
+  boolean spatialWanted(String key) { return key != null && preferences.getBoolean(key, false); }
+  private boolean spatialBaseMatches(String key) {
+    return key != null && (OppoSpatial.SPEAKER_KEY.equals(key) ? routedEffect.isORealitySpeaker() : routedEffect.isORealityHeadphones());
+  }
   int spatialHint() { return spatial.hint; }
   String spatialStatus() { return spatial.summary; }
-  void setSpatialWanted(boolean wanted) {
+  void setSpatialWanted(String key, boolean wanted) {
     long generation = requestGeneration;
     worker.post(() -> {
       if (generation != requestGeneration || generation != workerGeneration || desiredEffect != EFFECT_OREALITY
           || !state.ready || state.selectedEffect != EFFECT_OREALITY) return;
       spatial.route();
-      if (wanted && (spatial.hint != 0 || !routedEffect.isORealitySpeaker())) return;
-      if (!preferences.edit().putBoolean("oreality.spatial", wanted).commit()) return;
-      spatialWanted = wanted;
+      if (key == null || !key.equals(spatial.requestKey) || (wanted && (spatial.hint != 0 || !spatialBaseMatches(key)))) return;
+      if (!preferences.edit().putBoolean(key, wanted).commit()) return;
       syncSpatial();
     });
   }
@@ -251,7 +252,7 @@ public final class AtmosApplication extends ContextWrapper {
     if (state.ready && !state.failed && desiredEffect == EFFECT_OREALITY && state.selectedEffect == EFFECT_OREALITY
         && workerGeneration == requestGeneration) {
       spatial.route();
-      if (spatialWanted && spatial.hint == 0 && routedEffect.isORealitySpeaker()) { spatial.select(); return; }
+      if (spatialWanted(spatial.requestKey) && spatial.hint == 0 && spatialBaseMatches(spatial.requestKey)) { spatial.select(); return; }
     }
     spatial.stop();
   }

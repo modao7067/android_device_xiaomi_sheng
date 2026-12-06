@@ -3,10 +3,11 @@
     <string name="spatial_external">系统已单独启用扬声器%1$s</string>
     <string name="spatial_muted">媒体已静音</string>
     <string name="spatial_busy">空间音频服务不可用或被占用，正在重试…</string>
-    <string name="spatial_attach">等待扬声器输出</string>
+    <string name="spatial_attach">等待音频输出</string>
     <string name="spatial_wait_play">等待媒体播放</string>
     <string name="spatial_no_frames">正在开启空间音频…</string>
     <string name="spatial_format">当前播放格式不支持空间音频</string>
     <string name="spatial_wet">空间音频已生效</string>
     <string name="spatial_unverified">正在连接音频输出…</string>
+    <string name="spatial_route">%1$s需要内置扬声器或已识别的蓝牙耳机</string>
 </resources>

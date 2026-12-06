@@ -252,7 +252,7 @@ public final class AtmosActivity extends Activity {
         spatialCard = card(content);
         spatialSwitch = new MonetSwitch(this, false, accent, onAccent, tonal, outline, ColorStateList.valueOf(primary));
         spatialSwitch.setText(R.string.spatial_title);
-        spatialSwitch.setOnClickListener(v -> controller.setSpatialWanted(spatialSwitch.isChecked()));
+        spatialSwitch.setOnClickListener(v -> controller.setSpatialWanted((String) spatialSwitch.getTag(), spatialSwitch.isChecked()));
         spatialStatus = text(R.string.disabled, 14, false);
         spatialCard.addView(spatialSwitch);
         spatialCard.addView(spatialStatus);
@@ -367,7 +367,9 @@ public final class AtmosActivity extends Activity {
         boolean shown = checkedEffect == MiSoundAudition.OREALITY && controller.getState().ready;
         spatialCard.setVisibility(shown ? View.VISIBLE : View.GONE);
         if (!shown) return;
-        boolean wanted = controller.spatialWanted();
+        String key = controller.spatialKey();
+        spatialSwitch.setTag(key);
+        boolean wanted = controller.spatialWanted(key);
         int hint = controller.spatialHint();
         spatialSwitch.setChecked(wanted);
         spatialSwitch.setEnabled(hint == 0 || wanted); // A saved request can always be cancelled.

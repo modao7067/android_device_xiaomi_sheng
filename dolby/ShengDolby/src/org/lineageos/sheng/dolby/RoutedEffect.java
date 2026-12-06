@@ -50,6 +50,7 @@ final class RoutedEffect {
   }
 
   boolean present() { return engine != null; }
+  boolean isORealityHeadphones() { return OReality.HEADPHONES.equals(implementation); }
   boolean isORealitySpeaker() { return OReality.SPEAKER.equals(implementation); }
 
   void syncSpeakerLevel() {
