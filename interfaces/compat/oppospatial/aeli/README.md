@@ -26,6 +26,14 @@ Use `cap=0` in the vendor tuple to follow the standard metadata. A nonzero legac
 
 The stationary tuning cases covered here use bank 1, index 8 at -9 dB, plus the 7.1 mixer with effective cap 6 at index 0/-18 dB and index 16/0 dB. The remaining controls require explicit producer evidence.
 
+## Read the active output-stage instance
+
+Read `SHENG_SPATIAL_PARAM_STATUS` (`0x53485002`) with standard GET_PARAM, a four-byte key and 88 bytes of value capacity. A privileged caller can pass an 88-byte array to `Spatializer.getEffectParameter`. Decode the little-endian version 1 fields in `aeli.h`. Take snapshots before and during ordinary player playback on the same output. Compare `instance_id` and `io`, verify version, speaker device and ACTIVE, then subtract `wet_frames`, `input_signal_callbacks` and `output_signal_callbacks`. A new instance starts new counters. The upper and lower halves of the ID identify the hosting PID and its instance sequence during that process lifetime.
+
+`wet_frames` counts frames accepted by successful active PCM callbacks, including silence and the initial buffering delay. Failed, pending and tail-drain callbacks add zero. Signal counters count successful callbacks with a nonzero sample among three inspected frames in the first 480 frames of that callback. Input uses the effective channels before in-place processing. Output uses the stereo wet contribution before accumulation. A positive delta proves a sample was observed. Sparse signals can miss all three positions. This reads at most 36 input and 6 output samples per callback, with no allocation, logging or blocking lock acquisition for statistics.
+
+`mixer_mask`, `mixer_width`, `requested_max` and `stream_cap` distinguish mixer stride, track maximum and the cap passed to the allocated renderer. `index`, `db` and `bank` describe that renderer when `stream_cap` is nonzero. ACTIVE and DRAINING identify its current use. `last_process_error` retains the most recent processing error except normal `-ENODATA`. `busy_callbacks` counts lock-contention returns independently. `last_control_error` retains the most recent failing non-query command. Counters and sticky errors have instance lifetime. Querying a separate factory probe creates a different baseline.
+
 ## Local build and replay
 
 Run `bash verify.sh ../out.mapping.of5uGlto` from this directory with the verified donor PCM fixture. The script uses an isolated `out.*`, the sheng Android compiler, bionic headers and existing CRT. It builds the DSO from `effect.c`, `../pcm_stream.c` and `../speaker.c`. `replay.c` loads it through `dlopen` and exercises the AELI entry points against the existing donor comparison files. The comparison aligns the 480-frame delay and includes the drained tail. Artifacts and the exact tool commands remain in the output directory.

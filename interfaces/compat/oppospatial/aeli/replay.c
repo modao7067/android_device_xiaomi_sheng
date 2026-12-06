@@ -55,11 +55,30 @@ static int tracks(const uint32_t *masks, unsigned count) {
     memcpy(frame + 4, masks, 4 * count);
   return status(EFFECT_CMD_SET_PARAM, frame, 16 + 4 * count);
 }
+static struct sheng_spatial_status snapshot(void) {
+  uint32_t req[] = {0, 4, sizeof(struct sheng_spatial_status),
+                    SHENG_SPATIAL_PARAM_STATUS};
+  uint32_t reply[4 + sizeof(struct sheng_spatial_status) / 4] = {};
+  uint32_t len = sizeof(reply);
+  CHECK(!(*h)->command(h, EFFECT_CMD_GET_PARAM, sizeof(req), req, &len, reply));
+  CHECK(len == sizeof(reply) && !reply[0] && reply[1] == 4 &&
+        reply[2] == sizeof(struct sheng_spatial_status) && reply[3] == req[3]);
+  struct sheng_spatial_status state;
+  memcpy(&state, reply + 4, sizeof(state));
+  CHECK(state.version == 1 && state.io == 1 && state.instance_id);
+  return state;
+}
 static void pending(void) {
-  float in[12] = {}, out[2] = {11, -11};
+  float in[12] = {1.f}, out[2] = {11, -11};
   audio_buffer_t a = {.frameCount = 1, .f32 = in},
                  b = {.frameCount = 1, .f32 = out};
+  struct sheng_spatial_status before = snapshot();
   CHECK((*h)->process(h, &a, &b) == -ENODATA);
+  struct sheng_spatial_status after = snapshot();
+  CHECK(before.wet_frames == after.wet_frames &&
+        before.input_signal_callbacks == after.input_signal_callbacks &&
+        before.output_signal_callbacks == after.output_signal_callbacks &&
+        !(after.flags & SHENG_STATUS_ACTIVE));
   CHECK(out[0] == 11 && out[1] == -11);
   query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){0}, 1);
 }
@@ -141,6 +160,8 @@ int main(int argc, char **argv) {
   CHECK(!status(EFFECT_CMD_ENABLE, NULL, 0));
   CHECK(!level(1));
   pending();
+  CHECK(!tracks(&track, 1));
+  pending(); // All prerequisites except tuning are present.
   CHECK(!status(EFFECT_CMD_DISABLE, NULL, 0));
   CHECK(!tuning(&tune, sizeof(tune)));
   pending();
@@ -181,6 +202,7 @@ int main(int argc, char **argv) {
   CHECK(!tracks((uint32_t[]){3, track, 3}, 3));
   CHECK(!(*h)->command(h, EFFECT_CMD_RESET, 0, NULL, NULL, NULL));
   query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){1}, 1);
+  uint64_t previousInstance = snapshot().instance_id;
   // Reattach creates a new instance, even when the output handle is reused.
   CHECK(!lib->release_effect(h));
   CHECK(!lib->create_effect(&uuid, AUDIO_SESSION_OUTPUT_STAGE, 1, &h));
@@ -205,6 +227,17 @@ int main(int argc, char **argv) {
     CHECK(!tuning(&tune, sizeof(tune)));
   }
   query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){1}, 1);
+  struct sheng_spatial_status start = snapshot();
+  CHECK(start.instance_id != previousInstance && start.wet_frames == 0 &&
+        start.input_signal_callbacks == 0 &&
+        start.output_signal_callbacks == 0);
+  CHECK(start.flags == SHENG_STATUS_ACTIVE && start.mixer_mask == mask &&
+        start.mixer_width == width && start.requested_max == request &&
+        start.stream_cap == (request < width ? request : width));
+  CHECK(start.bank == tune.bank && start.index == tune.index &&
+        start.db == tune.db && start.device == AUDIO_DEVICE_OUT_SPEAKER);
+  CHECK((*h)->process(h, NULL, NULL) == -EINVAL);
+  CHECK(!snapshot().wet_frames && snapshot().last_process_error == -EINVAL);
   size_t frames = 480 * (width + 10), total = frames + 480;
   float *input = calloc(frames * width, sizeof(float)),
         *reference = calloc(total * 2, sizeof(float));
@@ -228,6 +261,7 @@ int main(int argc, char **argv) {
   }
   const unsigned chunks[] = {17, 463, 721, 103, 97};
   size_t pos = 0, step = 0;
+  unsigned inputObservations = 0, outputObservations = 0;
   float buf[721 * 12], dest[721 * 2];
   while (pos < total) {
     if (step == 5)
@@ -243,6 +277,20 @@ int main(int argc, char **argv) {
     size_t n = chunks[step++ % 5], limit = pos < frames ? frames : total;
     if (n > limit - pos)
       n = limit - pos;
+    if (pos < frames) {
+      size_t window = n < 480 ? n : 480;
+      size_t offsets[] = {0, window / 2, window - 1};
+      int inputSeen = 0, outputSeen = 0;
+      for (unsigned sample = 0; sample < 3; sample++) {
+        size_t frame = pos + offsets[sample];
+        for (unsigned ch = 0; ch < start.stream_cap; ch++)
+          inputSeen |= input[frame * width + ch] != 0.f;
+        outputSeen |=
+            reference[frame * 2] != 0.f || reference[frame * 2 + 1] != 0.f;
+      }
+      inputObservations += inputSeen;
+      outputObservations += outputSeen;
+    }
     if (pos < frames)
       memcpy(buf, input + pos * width, n * width * sizeof(float));
     float *out = inplace ? buf : dest;
@@ -258,6 +306,9 @@ int main(int argc, char **argv) {
         expected += 0.25f;
       CHECK(!memcmp(out + i, &expected, sizeof(float)));
     }
+    if (!pos)
+      CHECK(
+          !snapshot().output_signal_callbacks); // Even ACCUMULATE has dry 0.25.
     pos += n;
   }
   audio_buffer_t a = {.frameCount = 1, .f32 = buf},
@@ -270,6 +321,13 @@ int main(int argc, char **argv) {
   query(SPATIALIZER_PARAM_LEVEL, (uint8_t[]){1}, 1);
   CHECK(route(AUDIO_DEVICE_OUT_BLUETOOTH_A2DP) == -ENOTSUP);
   CHECK((*h)->process(h, &a, &b) == -ENODATA);
+  struct sheng_spatial_status end = snapshot();
+  CHECK(end.instance_id == start.instance_id && end.wet_frames == frames &&
+        inputObservations > 0 &&
+        end.input_signal_callbacks == inputObservations &&
+        end.output_signal_callbacks == outputObservations);
+  CHECK(!end.stream_cap && !end.flags && end.last_control_error == -ENOTSUP &&
+        end.last_process_error == -EINVAL);
   free(input);
   free(reference);
   CHECK(!lib->release_effect(h));

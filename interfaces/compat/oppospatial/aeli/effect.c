@@ -4,10 +4,12 @@
 #include <errno.h>
 #include <math.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #include <system/audio_effects/effect_spatializer.h>
+#include <unistd.h>
 
 static const effect_descriptor_t descriptor = {
     .type = FX_IID_SPATIALIZER__,
@@ -22,10 +24,15 @@ static const uint32_t layouts[] = {
     AUDIO_CHANNEL_OUT_STEREO, AUDIO_CHANNEL_OUT_5POINT1,
     AUDIO_CHANNEL_OUT_7POINT1, AUDIO_CHANNEL_OUT_7POINT1POINT4};
 
+static _Atomic uint32_t instance_sequence;
+_Static_assert(ATOMIC_INT_LOCK_FREE == 2,
+               "RT contention counter requires lock-free words");
 typedef struct {
   struct effect_interface_s *ops;
   pthread_mutex_t lock;
   effect_config_t config;
+  struct sheng_spatial_status status;
+  _Atomic uint32_t busyCallbacks;
   struct sheng_spatial_tuning tuning;
   uint32_t device, trackMax;
   uint8_t level;
@@ -39,6 +46,7 @@ static bool speaker_configured(const Instance *s) {
 }
 static int close_stream(Instance *s) {
   s->draining = false;
+  s->status.stream_cap = 0;
   int rc = sheng_spatial_pcm_stream_close(&s->stream);
   return rc > 0 ? -EIO : rc;
 }
@@ -62,6 +70,8 @@ static int open_if_ready(Instance *s) {
       &s->stream, "/odm/etc/spatializer", 48000, s->config.inputCfg.channels,
       s->config.outputCfg.channels, cap, s->tuning.index, s->tuning.db,
       s->tuning.bank);
+  if (!rc)
+    s->status.stream_cap = cap;
   return rc > 0 ? -EIO : rc;
 }
 static int enable(Instance *s) {
@@ -118,6 +128,17 @@ static int configure(Instance *s, const effect_config_t *cfg) {
   return 0;
 }
 
+// Bound the observation to three frames within the first renderer block of a
+// callback.
+static bool signal_observed(const float *pcm, size_t frames, unsigned stride,
+                            unsigned channels) {
+  const size_t positions[] = {0, frames / 2, frames - 1};
+  for (unsigned i = 0; i < 3; i++)
+    for (unsigned ch = 0; ch < channels; ch++)
+      if (pcm[positions[i] * stride + ch] != 0.f)
+        return true;
+  return false;
+}
 static int render(Instance *s, audio_buffer_t *in, audio_buffer_t *out) {
   if (!s->stream || (!s->draining && (!s->enabled || !s->level)))
     return -ENODATA;
@@ -150,36 +171,53 @@ static int render(Instance *s, audio_buffer_t *in, audio_buffer_t *out) {
       memset(dst + n * 2, 0, (frames - n) * 2 * sizeof(float));
     return 0;
   }
+  size_t observedFrames = frames < SPK_FRAMES ? frames : SPK_FRAMES;
+  bool inputSignal =
+      signal_observed(src, observedFrames, width, s->status.stream_cap);
+  bool outputSignal = false;
   if (!add) {
     int rc =
         sheng_spatial_pcm_stream_process(s->stream, src, frames, dst, frames);
-    return rc > 0 ? -EIO : rc;
-  }
-  // Validate the entire callback before committing the first scratch chunk.
-  if (frames > SPK_FRAMES)
-    for (size_t i = 0; i < frames * width; ++i)
-      if (!isfinite(src[i]))
-        return -EINVAL;
-  while (frames) {
-    size_t n = frames < SPK_FRAMES ? frames : SPK_FRAMES;
-    int rc = sheng_spatial_pcm_stream_process(s->stream, src, n, s->scratch, n);
     if (rc)
       return rc > 0 ? -EIO : rc;
-    for (size_t i = 0; i < n * 2; i++)
-      dst[i] += s->scratch[i];
-    frames -= n;
-    src += n * width;
-    dst += n * 2;
+    outputSignal = signal_observed(dst, observedFrames, 2, 2);
+  } else {
+    // Validate the entire callback before committing the first scratch chunk.
+    if (frames > SPK_FRAMES)
+      for (size_t i = 0; i < frames * width; ++i)
+        if (!isfinite(src[i]))
+          return -EINVAL;
+    while (frames) {
+      size_t n = frames < SPK_FRAMES ? frames : SPK_FRAMES;
+      int rc =
+          sheng_spatial_pcm_stream_process(s->stream, src, n, s->scratch, n);
+      if (rc)
+        return rc > 0 ? -EIO : rc;
+      if (frames == in->frameCount)
+        outputSignal = signal_observed(s->scratch, n, 2, 2);
+      for (size_t i = 0; i < n * 2; i++)
+        dst[i] += s->scratch[i];
+      frames -= n;
+      src += n * width;
+      dst += n * 2;
+    }
   }
+  s->status.wet_frames += in->frameCount;
+  s->status.input_signal_callbacks += inputSignal;
+  s->status.output_signal_callbacks += outputSignal;
   return 0;
 }
 static int process(effect_handle_t h, audio_buffer_t *in, audio_buffer_t *out) {
   if (!h)
     return -EINVAL;
   Instance *s = (Instance *)h;
-  if (pthread_mutex_trylock(&s->lock))
+  if (pthread_mutex_trylock(&s->lock)) {
+    atomic_fetch_add_explicit(&s->busyCallbacks, 1, memory_order_relaxed);
     return -EBUSY;
+  }
   int rc = render(s, in, out);
+  if (rc && rc != -ENODATA)
+    s->status.last_process_error = rc;
   pthread_mutex_unlock(&s->lock);
   return rc;
 }
@@ -203,7 +241,26 @@ static int get_param(Instance *s, uint32_t size, const effect_param_t *p,
   size_t n = 0;
   const uint8_t activeLevel =
       s->enabled && s->stream ? s->level : SPATIALIZATION_LEVEL_NONE;
+  struct sheng_spatial_status state;
   switch (key) {
+  case SHENG_SPATIAL_PARAM_STATUS:
+    state = s->status;
+    state.mixer_mask = s->configured ? s->config.inputCfg.channels : 0;
+    state.mixer_width = __builtin_popcount(state.mixer_mask);
+    state.requested_max = s->trackMax;
+    if (s->stream) {
+      state.index = s->tuning.index;
+      state.db = s->tuning.db;
+      state.bank = s->tuning.bank;
+    }
+    state.device = s->device;
+    state.flags = (activeLevel ? SHENG_STATUS_ACTIVE : 0) |
+                  (s->draining ? SHENG_STATUS_DRAINING : 0);
+    state.busy_callbacks =
+        atomic_load_explicit(&s->busyCallbacks, memory_order_relaxed);
+    v = &state;
+    n = sizeof(state);
+    break;
   case SPATIALIZER_PARAM_SUPPORTED_LEVELS:
     v = levels;
     n = sizeof(levels);
@@ -411,6 +468,15 @@ static int command(effect_handle_t h, uint32_t op, uint32_t size, void *p,
   Instance *s = (Instance *)h;
   pthread_mutex_lock(&s->lock);
   int rc = dispatch(s, op, size, p, len, reply);
+  if (op != EFFECT_CMD_GET_CONFIG && op != EFFECT_CMD_GET_PARAM) {
+    int32_t status = rc;
+    if (!rc && (op == EFFECT_CMD_ENABLE || op == EFFECT_CMD_DISABLE ||
+                op == EFFECT_CMD_SET_PARAM || op == EFFECT_CMD_SET_CONFIG ||
+                op == EFFECT_CMD_INIT))
+      memcpy(&status, reply, sizeof(status));
+    if (status)
+      s->status.last_control_error = status;
+  }
   pthread_mutex_unlock(&s->lock);
   return rc;
 }
@@ -432,7 +498,6 @@ static int lookup(const effect_uuid_t *id, effect_descriptor_t *out) {
 }
 static int create(const effect_uuid_t *id, int32_t session, int32_t io,
                   effect_handle_t *out) {
-  (void)io;
   if (!out)
     return -EINVAL;
   *out = NULL;
@@ -450,6 +515,13 @@ static int create(const effect_uuid_t *id, int32_t session, int32_t io,
     free(s);
     return -rc;
   }
+  s->status.version = 1;
+  s->status.io = io;
+  s->status.instance_id =
+      ((uint64_t)(uint32_t)getpid() << 32) |
+      (1u +
+       atomic_fetch_add_explicit(&instance_sequence, 1, memory_order_relaxed));
+  atomic_init(&s->busyCallbacks, 0);
   s->ops = &ops;
   *out = &s->ops;
   return 0;

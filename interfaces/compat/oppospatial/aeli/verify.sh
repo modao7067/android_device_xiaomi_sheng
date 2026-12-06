@@ -16,7 +16,7 @@ odm=$root/odm/lib64
 echo "c9aada27bf513b6e02589c666b2365611a59d7f8e6be7ff1b8d9af6b5c881693  $fixture/pcm-results.json" | sha256sum -c -
 tool=$top/prebuilts/clang/host/linux-x86/clang-r584948b/bin
 hdr=$top/bionic/libc
-flags=(--target=aarch64-linux-android35 -std=gnu11 -O2 -Wall -Wextra -Werror -nostdlibinc -fPIC
+flags=(--target=aarch64-linux-android35 -std=gnu11 -mno-outline-atomics -O2 -Wall -Wextra -Werror -nostdlibinc -fPIC
        -isystem "$hdr/include" -isystem "$hdr/kernel/uapi/asm-arm64" -isystem "$hdr/kernel/uapi" -isystem "$hdr/kernel/android/uapi"
        -isystem "$top/hardware/libhardware/include_all" -isystem "$top/system/core/libcutils/include" -isystem "$top/system/media/audio/include")
 link=(-nostdlib -fuse-ld=lld -Wl,-z,defs,-z,relro,-z,now,-z,max-page-size=16384,--build-id=sha1 -L"$odm" -L"$root/system/lib64")

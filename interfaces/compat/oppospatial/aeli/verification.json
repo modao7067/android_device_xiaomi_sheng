@@ -1,7 +1,7 @@
 {
   "scope": "AELI arm64 local cross-build and QEMU legacy ABI replay",
-  "run": "/root/sheng-pixelos/android/device/xiaomi/sheng/interfaces/compat/oppospatial/aeli/out.wi0XIYA4",
-  "library_sha256": "1135d6bd3dd8ddb1a2cb0e0459e8ff269bee0716a98b73043d9b064d4cc2a430",
+  "run": "/root/sheng-pixelos/android/device/xiaomi/sheng/interfaces/compat/oppospatial/aeli/out.o4wbRqzS",
+  "library_sha256": "7160615d330d3c339926e789c93cd9a81dc9c82fd1a913ec58c7eb8dc3f65a64",
   "pcm_base": "e19482c8d1fefb32090b986ed46905d50437453d",
   "donor_comparison_base": "a3b0dc5a03f632a0c542492bd0eb751e6e262f78",
   "cases": [
@@ -58,7 +58,7 @@
     "Device speaker playback, active output routing and acoustic positions",
     "Real-time scheduling and callback deadlines"
   ],
-  "replay_sha256": "0e6b2143491cdf91895e8e28356bd427cafe5990ff5461c79657ab5590bbad66",
+  "replay_sha256": "128bc15ad427ab3a8c0b2801c50b76149e4e043ac962fc52ba57be2ec245c4e7",
   "command": "bash verify.sh ../out.mapping.of5uGlto",
   "lifecycle": [
     "Fresh output-stage instance with no inherited tuning; WRITE: ENABLE, LEVEL, tuning; ACCUMULATE: LEVEL, tuning, ENABLE; same-buffer WRITE: tuning, ENABLE, LEVEL",
@@ -76,5 +76,12 @@
     "result": "Mainline reports 12/12 final PCM comparisons and restored system mounts. Earlier build used the proprietary command."
   },
   "physical_factory": "Mainline reports 1ee2800 created and queried alongside Dolby in the real default HIDL factory. Later builds tested offline.",
-  "track_metadata": "c17 b65ff62 plus local Threads.cpp/Effects.cpp. Count-free vector; missing, explicit empty, zero/reserved, truncated, mixed tracks, cap changes, same-cap updates, NONE/DISABLE and recovery. 5.1/cap2 test zero-pads lanes beyond stereo and compares donor output."
+  "track_metadata": "c17 b65ff62 plus local Threads.cpp/Effects.cpp. Count-free vector; missing, explicit empty, zero/reserved, truncated, mixed tracks, cap changes, same-cap updates, NONE/DISABLE and recovery. 5.1/cap2 test zero-pads lanes beyond stereo and compares donor output.",
+  "status_tests": "GET_PARAM v1 sampled input/output counts compared to original input and independent wet reference; cumulative frames exclude 480-frame drain, disabled, missing tuning and -EINVAL. Reattachment has new instance ID.",
+  "status_build_recovery": {
+    "command": "bash verify.sh ../out.mapping.of5uGlto",
+    "log": "out.QWMgm1mF/run.log",
+    "diagnosis": "-nostdlib DSO lacked compiler-rt outlined atomic __aarch64_ldadd4_relax",
+    "fix": "Inline arm64 lock-free atomic operations with -mno-outline-atomics."
+  }
 }
