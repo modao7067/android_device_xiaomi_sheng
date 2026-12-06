@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build an offline speaker selector-6 lookup candidate from stock sheng Forte."""
+"""Build an single-graph offline selector-6 lookup candidate from stock sheng Forte."""
 import argparse
 import hashlib
 import struct
@@ -14,7 +14,7 @@ def words(*values):
     return struct.pack(f'<{len(values)}I', *values)
 
 
-def adapt(data):
+def adapt(data, graph_id=GRAPH):
     if hashlib.sha256(data).hexdigest() != STOCK:
         raise ValueError('expected OS3.0.303.0.WNXCNXM stock Forte_acdb_cal.acdb')
     chunks = {}
@@ -26,16 +26,21 @@ def adapt(data):
 
     lookup = chunks[b'MTKT']
     matches = [(index, table) for index, (graph, tag, table) in enumerate(
-        struct.iter_unpack('<3I', lookup[4:])) if (graph, tag) == (GRAPH, TAG)]
+        struct.iter_unpack('<3I', lookup[4:])) if (graph, tag) == (graph_id, TAG)]
     (index, table), = matches
+    (module_offset,) = (off for graph, tag, off in struct.iter_unpack('<3I', chunks[b'TMLU'][4:])
+                        if (graph, tag) == (graph_id, TAG))
+    modules, mid, instance = struct.unpack_from('<3I', chunks[b'TMDE'], module_offset)
+    if modules != 1 or mid not in (0x1000a100, 0x1000a102):
+        raise ValueError('expected a MiSound speaker or headphone instance')
     entries = chunks[b'MTLU']
     keys, count = struct.unpack_from('<2I', entries, table)
     if (keys, count) != (1, 4):
         raise ValueError('unexpected stock selector table')
     rows = entries[table + 8:table + 8 + 12 * count]
     defs = [definition for selector, definition, _ in struct.iter_unpack('<3I', rows)]
-    if len(set(defs)) != 1 or chunks[b'MTDE'][defs[0]:defs[0]+12] != words(1, 0x43b1, 0x1000a109):
-        raise ValueError('unexpected speaker module instance or parameter')
+    if len(set(defs)) != 1 or chunks[b'MTDE'][defs[0]:defs[0]+12] != words(1, instance, 0x1000a109):
+        raise ValueError('unexpected scene module instance or parameter')
 
     # Offsets in this format are relative to each chunk. Append a private table
     # so shared rows or pool entries for other graphs retain their original values.
@@ -54,8 +59,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('stock', type=Path)
     parser.add_argument('candidate', type=Path, help='new offline output file')
+    parser.add_argument('--graph', type=lambda value: int(value, 0), default=GRAPH,
+                        help='one verified Forte subgraph (default: speaker)')
     args = parser.parse_args()
-    result = adapt(args.stock.read_bytes())
+    result = adapt(args.stock.read_bytes(), args.graph)
     with args.candidate.open('xb') as out:
         out.write(result)
 

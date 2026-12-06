@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.lineageos.sheng.harmanprobe">
+    <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36" />
+    <application android:label="sheng audio route probe" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:name=".RouteProbe" android:exported="true" android:excludeFromRecents="true" />
+    </application>
+</manifest>
