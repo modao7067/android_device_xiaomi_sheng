@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.lineageos.sheng.dolby;
 
+import android.media.AudioDeviceAttributes;
+import android.media.AudioSystem;
 import android.media.audiofx.AudioEffect;
+import java.util.function.Supplier;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -14,18 +17,38 @@ final class RoutedEffect {
   static final UUID VIPER_SPEAKER = UUID.fromString("90380da3-8536-4744-a6a3-5731970e640f");
   private static final int VIPER_SPEAKER_OPTIMIZATION = 65603;
   private final IntFunction<UUID> targetForMode;
+  private final Supplier<AudioDeviceAttributes> currentEndpoint;
+  private AudioDeviceAttributes openedEndpoint;
+  private boolean classified;
+  private final HvsHeadphones wet = new HvsHeadphones();
   private final IntSupplier speakerLevel;
   private final Consumer<AudioEffect> watch;
   private AudioEffect engine;
   private UUID implementation;
 
-  RoutedEffect(IntFunction<UUID> targetForMode, IntSupplier speakerLevel, Consumer<AudioEffect> watch) {
+  RoutedEffect(IntFunction<UUID> targetForMode, Supplier<AudioDeviceAttributes> currentEndpoint,
+      IntSupplier speakerLevel, Consumer<AudioEffect> watch) {
+    this.currentEndpoint = currentEndpoint;
     this.targetForMode = targetForMode;
     this.speakerLevel = speakerLevel;
     this.watch = watch;
   }
 
   boolean owns(AudioEffect instance) { return instance != null && engine == instance; }
+  boolean isHvs() { return HvsHeadphones.UUID_HP.equals(implementation); }
+  void resetWetEvidence() { wet.reset(); }
+  HistenStatus readHvs(HvsHeadphones.Reader reader, BooleanSupplier playing) { return wet.read(reader, playing); }
+  int getHvsParameter(int key, int[] words) {
+    if (!isHvs() || engine == null || !engine.hasControl())
+      throw new IllegalStateException("HVS handle/control unavailable");
+    return engine.getParameter(key, words);
+  }
+
+  private boolean matchesEndpoint(AudioDeviceAttributes next) {
+    return openedEndpoint != null && next != null && openedEndpoint.getInternalType() == next.getInternalType()
+        && openedEndpoint.getAddress().equals(next.getAddress());
+  }
+
   boolean present() { return engine != null; }
   boolean isORealitySpeaker() { return OReality.SPEAKER.equals(implementation); }
 
@@ -56,28 +79,42 @@ final class RoutedEffect {
     UUID target = targetForMode.apply(mode);
     if (target == null)
       throw new IllegalStateException("No registered effect for media route");
-    if (!target.equals(implementation)) {
+    AudioDeviceAttributes endpoint = currentEndpoint.get();
+    if (!target.equals(implementation) || (isHvs() && !matchesEndpoint(endpoint))) {
       stop();
       engine = new AudioEffect(AudioEffect.EFFECT_TYPE_NULL, target, 0, 0);
       implementation = target;
+      if (isHvs()) openedEndpoint = endpoint;
       watch.accept(engine);
     }
     if (!target.equals(engine.getDescriptor().uuid))
       throw new IllegalStateException("Unexpected effect implementation for " + target);
+    if (isHvs()) {
+      if (!target.equals(targetForMode.apply(mode)) || !matchesEndpoint(currentEndpoint.get()) || !engine.hasControl())
+        throw new IllegalStateException("HVS headphone route or control changed");
+      if (openedEndpoint.getInternalType() == AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP) {
+        // SET_DEVICE can revoke a previous generic classification, even for the same mask.
+        if (engine.setParameter(HvsHeadphones.CLASSIFY, 1) != AudioEffect.SUCCESS)
+          throw new IllegalStateException("HVS headset classification rejected");
+        classified = true;
+      }
+    }
     if (isORealitySpeaker()) syncSpeakerLevel();
     if (VIPER_SPEAKER.equals(target)) setViperOptimization(1);
-    if (!target.equals(targetForMode.apply(mode)) || !engine.hasControl()
+    if (!target.equals(targetForMode.apply(mode)) || (isHvs() && !matchesEndpoint(currentEndpoint.get())) || !engine.hasControl()
         || (!engine.getEnabled() && engine.setEnabled(true) != AudioEffect.SUCCESS))
       throw new IllegalStateException("Unable to enable " + target + " on media route");
   }
 
   boolean verified(int mode) {
     return engine != null && implementation.equals(targetForMode.apply(mode))
+        && (!isHvs() || matchesEndpoint(currentEndpoint.get()))
         && implementation.equals(engine.getDescriptor().uuid) && engine.hasControl() && engine.getEnabled()
         && (!VIPER_SPEAKER.equals(implementation) || viperOptimizationMatches(1));
   }
 
   HistenStatus readHistenStatus(BooleanSupplier mediaPlaying) {
+    if (isHvs()) return wet.read(engine::getParameter, mediaPlaying);
     if (!HISTEN_SPEAKER.equals(implementation) || engine == null)
       return HistenStatus.UNAVAILABLE;
     return HistenStatus.read(value -> engine.getParameter(0, value), mediaPlaying);
@@ -85,6 +122,23 @@ final class RoutedEffect {
 
   void stop() {
     if (engine == null) return;
+    if (isHvs()) {
+      try {
+        if (engine.hasControl()) {
+          try {
+            if (engine.getEnabled() && engine.setEnabled(false) != AudioEffect.SUCCESS)
+              throw new IllegalStateException("HVS disable rejected");
+          } finally {
+            // A new non-generic SET_DEVICE has already revoked the old classification.
+            if (classified && engine.setParameter(HvsHeadphones.CLASSIFY, 0) != AudioEffect.SUCCESS)
+              android.util.Log.w("ShengDolby", "HVS revoke rejected during route teardown");
+          }
+        }
+      } finally {
+        serverDied(); // Release even if the HAL rejected a command after a route change.
+      }
+      return;
+    }
     try {
       if (VIPER_SPEAKER.equals(implementation) && VIPER_SPEAKER.equals(engine.getDescriptor().uuid))
         setViperOptimization(0);
@@ -109,6 +163,9 @@ final class RoutedEffect {
     } finally {
       engine = null;
       implementation = null;
+      openedEndpoint = null;
+      classified = false;
+      wet.reset();
     }
   }
 }

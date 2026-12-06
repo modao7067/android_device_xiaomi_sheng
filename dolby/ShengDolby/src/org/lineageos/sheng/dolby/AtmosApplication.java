@@ -109,7 +109,8 @@ public final class AtmosApplication extends ContextWrapper {
   private AudioEffect miSound;
   private final RoutedEffect routedEffect;
   private boolean monitoringRoute;
-  private boolean headphonesRegistered, speakerRegistered, histenRegistered, viperRegistered;
+  private boolean headphonesRegistered, speakerRegistered, histenRegistered, hvsRegistered, viperRegistered;
+  private android.media.AudioDeviceAttributes hvsEndpoint;
   private volatile int oRealityRouteHint = R.string.effect_picker_unavailable;
   private volatile int histenRouteHint = R.string.effect_picker_unavailable;
   private volatile int viperRouteHint = R.string.effect_picker_unavailable;
@@ -125,7 +126,7 @@ public final class AtmosApplication extends ContextWrapper {
     audioServer = null;
     try { routedEffect.serverDied(); }
     catch (RuntimeException error) { Log.w("ShengDolby", "Release after server death", error); }
-    headphonesRegistered = speakerRegistered = histenRegistered = viperRegistered = false;
+    headphonesRegistered = speakerRegistered = histenRegistered = hvsRegistered = viperRegistered = false;
     oRealityRouteHint = histenRouteHint = viperRouteHint = R.string.effect_picker_unavailable;
     if (effect != null) {
       try {
@@ -158,7 +159,7 @@ public final class AtmosApplication extends ContextWrapper {
     HandlerThread thread = new HandlerThread("ShengAtmos");
     thread.start();
     worker = new Handler(thread.getLooper());
-    routedEffect = new RoutedEffect(this::availableImplementation, this::speakerLevel, this::watch);
+    routedEffect = new RoutedEffect(this::availableImplementation, () -> hvsEndpoint, this::speakerLevel, this::watch);
     shengTone = new ShengTone(worker, preferences, this::onToneStateChanged);
     serverDeath = () -> worker.post(this::onAudioServerDeath);
     getSystemService(AudioManager.class).registerAudioPlaybackCallback(
@@ -167,6 +168,7 @@ public final class AtmosApplication extends ContextWrapper {
             if (desiredEffect == EFFECT_HISTEN && state.selectedEffect == EFFECT_HISTEN) {
               boolean media = hasActiveMedia(configs);
               if (media != histenMediaPlaying) {
+                routedEffect.resetWetEvidence();
                 histenMediaPlaying = media;
                 histenAttempt = 0;
                 worker.removeCallbacks(checkHisten);
@@ -212,9 +214,12 @@ public final class AtmosApplication extends ContextWrapper {
 
   int histenRouteHint() { return histenRouteHint; }
 
+  boolean histenHeadphonesRoute() { return routedEffect.isHvs(); }
+
   int viperRouteHint() { return viperRouteHint; }
 
   private int mediaOutputType() {
+    hvsEndpoint = null;
     if (!monitoringRoute) return AudioDeviceInfo.TYPE_UNKNOWN;
     try {
       var audio = getSystemService(AudioManager.class);
@@ -234,8 +239,11 @@ public final class AtmosApplication extends ContextWrapper {
                 && OReality.isBluetoothHeadphoneClass(bluetoothClass.getDeviceClass());
           }
         }
-        return OReality.mediaEndpointType(device.getType(), device.getInternalType(), category,
+        int filtered = OReality.mediaEndpointType(device.getType(), device.getInternalType(), category,
             bluetoothClassIdentifiesHeadphones);
+        if (filtered == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && BluetoothAdapter.checkBluetoothAddress(device.getAddress()))
+          hvsEndpoint = device;
+        return filtered;
       }
     } catch (RuntimeException error) {
       Log.w("ShengDolby", "Unable to read media route", error);
@@ -246,14 +254,17 @@ public final class AtmosApplication extends ContextWrapper {
   private UUID availableImplementation(int mode) {
     int output = mediaOutputType();
     UUID oppo = OReality.forOutput(output);
+    UUID histen = HvsHeadphones.target(output, hvsEndpoint != null, histenRegistered, hvsRegistered);
     boolean oppoAvailable = (OReality.SPEAKER.equals(oppo) && speakerRegistered)
         || (OReality.HEADPHONES.equals(oppo) && headphonesRegistered);
     oRealityRouteHint = oppoAvailable ? 0 : oppo == null && (headphonesRegistered || speakerRegistered)
         ? R.string.effect_picker_speaker : R.string.effect_picker_unavailable;
-    histenRouteHint = speakerOnlyHint(histenRegistered, output);
+    histenRouteHint = histen != null ? 0 : output == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        || output == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || !(histenRegistered || hvsRegistered)
+        ? R.string.effect_picker_unavailable : R.string.effect_picker_speaker;
     viperRouteHint = speakerOnlyHint(viperRegistered, output);
     if (mode == EFFECT_VIPER && viperRouteHint == 0) return RoutedEffect.VIPER_SPEAKER;
-    if (mode == EFFECT_HISTEN && histenRouteHint == 0) return RoutedEffect.HISTEN_SPEAKER;
+    if (mode == EFFECT_HISTEN) return histen;
     return mode == EFFECT_OREALITY && oppoAvailable ? oppo : null;
   }
 
@@ -263,12 +274,13 @@ public final class AtmosApplication extends ContextWrapper {
   }
 
   private void refreshRoutedRegistry() {
-    headphonesRegistered = speakerRegistered = histenRegistered = viperRegistered = false;
+    headphonesRegistered = speakerRegistered = histenRegistered = hvsRegistered = viperRegistered = false;
     viperRouteHint = R.string.effect_picker_unavailable;
     var descriptors = AudioEffect.queryEffects();
     if (descriptors != null) for (var descriptor : descriptors) {
       headphonesRegistered |= OReality.HEADPHONES.equals(descriptor.uuid);
       viperRegistered |= RoutedEffect.VIPER_SPEAKER.equals(descriptor.uuid);
+      hvsRegistered |= HvsHeadphones.UUID_HP.equals(descriptor.uuid);
       histenRegistered |= RoutedEffect.HISTEN_SPEAKER.equals(descriptor.uuid);
       speakerRegistered |= OReality.SPEAKER.equals(descriptor.uuid);
     }
@@ -633,6 +645,8 @@ public final class AtmosApplication extends ContextWrapper {
   }
 
   private HistenStatus readHistenStatus() {
+    if (routedEffect.isHvs()) return routedEffect.readHvs(routedEffect::getHvsParameter,
+        () -> hasActiveMedia(getSystemService(AudioManager.class).getActivePlaybackConfigurations()));
     return routedEffect.readHistenStatus(() -> {
       histenMediaPlaying = hasActiveMedia(getSystemService(AudioManager.class).getActivePlaybackConfigurations());
       return histenMediaPlaying;
@@ -642,7 +656,9 @@ public final class AtmosApplication extends ContextWrapper {
   private void scheduleHistenCheck(HistenStatus status) {
     worker.removeCallbacks(checkHisten);
     if (status == HistenStatus.ACTIVE) histenAttempt = 0;
-    long delay = status.nextCheckMillis(histenAttempt);
+    // A silent start can become audible without another playback/route callback.
+    long delay = routedEffect.isHvs() ? (status == HistenStatus.WAITING ? 2000 : 750)
+        : status.nextCheckMillis(histenAttempt);
     if (delay > 0) {
       if (status == HistenStatus.UNAVAILABLE) histenAttempt++;
       worker.postDelayed(checkHisten, delay);
