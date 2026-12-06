@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package org.lineageos.sheng.dolby;
 
-import android.app.Activity;
+import android.animation.ValueAnimator;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -32,6 +32,8 @@ final class ShengToneControls {
     private FrameLayout pageBody;
     private TextView pageTitle;
     private int page = PAGE_HOME;
+    private boolean closing;
+    private long animationGeneration;
     private int editorPreset = Integer.MIN_VALUE;
     private int editorMin = Integer.MIN_VALUE, editorMax = Integer.MIN_VALUE;
     private int[] editorFrequencies = new int[0];
@@ -85,25 +87,13 @@ final class ShengToneControls {
         return value.resourceId != 0 ? activity.getDrawable(value.resourceId) : null;
     }
 
-    private ShengTone.State availableState() {
-        AtmosApplication.State state = app.getState();
-        if (!state.ready || state.failed || state.selectedEffect <= MiSoundAudition.OFF
-                || state.selectedEffect == MiSoundAudition.HARMAN) return null;
-        return state.tone;
-    }
-
     private boolean editable() {
-        return bound != null && bound == availableState();
+        return bound != null && bound == current.get();
     }
 
     void bind(ShengTone.State state) {
-        // Activity supplies only effects allowed by its selection guard. Dolby EQ is also
-        // supported when the controller publishes a ready, selected Dolby tone state.
-        if (state == null) {
-            AtmosApplication.State appState = app.getState();
-            if (appState.ready && !appState.failed && appState.selectedEffect == MiSoundAudition.DOLBY)
-                state = appState.tone;
-        }
+        if (bound == state) return;
+        ShengTone.State previous = bound;
         bound = state;
         card.setVisibility(state == null ? View.GONE : View.VISIBLE);
         if (state == null) {
@@ -116,7 +106,9 @@ final class ShengToneControls {
                         ? presetName(state.presets[state.preset]) : activity.getString(R.string.custom);
         currentStyle.setText(label);
         row.setContentDescription(activity.getString(R.string.system_eq_style) + ", " + label);
-        if (page == PAGE_STYLES) renderStyles();
+        if (closing) return;
+        if (page == PAGE_STYLES && (previous == null || previous.preset != state.preset
+                || !Arrays.equals(previous.presets, state.presets))) renderStyles();
         if (page == PAGE_EDITOR) renderEditor(state);
     }
 
@@ -125,22 +117,63 @@ final class ShengToneControls {
             closePage();
             return;
         }
+        if (target == page || closing) return;
+        int direction = target > page ? 1 : -1;
+        boolean entering = page == PAGE_HOME;
+        stopMotion();
         page = target;
         if (overlay == null) createOverlay();
-        if (target == PAGE_STYLES) renderStyles();
-        else if (target == PAGE_EDITOR) renderEditor(bound);
-        if (contentRoot == null) {
+        if (entering) {
             contentRoot = activity.findViewById(android.R.id.content);
-            if (contentRoot != null) {
-                previousAccessibilityImportance = contentRoot.getImportantForAccessibility();
-                previousFocus = contentRoot.findFocus();
-                contentRoot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            }
+            previousAccessibilityImportance = contentRoot.getImportantForAccessibility();
+            previousFocus = contentRoot.findFocus();
+            contentRoot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            overlay.setVisibility(View.VISIBLE);
+            overlay.bringToFront();
+            overlay.requestApplyInsets();
+            overlay.requestFocus();
+            registerBack();
         }
-        overlay.setVisibility(View.VISIBLE);
-        overlay.bringToFront();
-        overlay.requestFocus();
-        registerBack();
+        tracking = null;
+        if (target == PAGE_STYLES) renderStyles();
+        else {
+            editorPreset = Integer.MIN_VALUE; // Re-entering after the list replaced the editor views.
+            renderEditor(bound);
+        }
+        // Bind may refresh the children during the animation. Animate their stable parent.
+        if (page == target) animateBody(direction, false);
+    }
+
+    private void animateBody(int direction, boolean exiting) {
+        if (Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled()) {
+            if (exiting) closePage();
+            return;
+        }
+        float offset = direction * activity.dp(28);
+        if (pageBody.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) offset = -offset;
+        final long generation = animationGeneration;
+        pageBody.setTranslationX(exiting ? 0f : offset);
+        pageBody.setAlpha(exiting ? 1f : 0f);
+        pageBody.animate().translationX(exiting ? offset : 0f).alpha(exiting ? 0f : 1f)
+                .setDuration(exiting ? 150 : 200).withEndAction(() -> {
+                    if (exiting && generation == animationGeneration && closing) closePage();
+                }).start();
+    }
+
+    private void leaveStyles() {
+        if (closing || page != PAGE_STYLES) return;
+        stopMotion();
+        closing = true;
+        animateBody(1, true);
+    }
+
+    private void stopMotion() {
+        animationGeneration++;
+        if (pageBody != null) {
+            pageBody.animate().cancel();
+            pageBody.setAlpha(1f);
+            pageBody.setTranslationX(0f);
+        }
     }
 
     private void createOverlay() {
@@ -207,15 +240,16 @@ final class ShengToneControls {
         addChoiceRow(list, activity.getString(R.string.custom), bound.preset == -1,
                 0, () -> {
                     if (!editable()) { closePage(); return; }
-                    app.setTonePreset(-1);
+                    boolean selectCustom = bound.preset != -1;
                     showPage(PAGE_EDITOR);
+                    if (page == PAGE_EDITOR && selectCustom) app.setTonePreset(-1);
                 });
         for (int i = 0; i < bound.presets.length; i++) {
             final int preset = i;
             addChoiceRow(list, presetName(bound.presets[i]), bound.preset == i, 0, () -> {
                 if (!editable()) { closePage(); return; }
                 app.setTonePreset(preset);
-                closePage();
+                leaveStyles();
             });
         }
     }
@@ -254,7 +288,9 @@ final class ShengToneControls {
         item.setClickable(true);
         item.setFocusable(true);
         item.setForeground(selectable());
-        item.setOnClickListener(view -> action.run());
+        item.setOnClickListener(view -> {
+            if (!closing && page == PAGE_STYLES && view.isAttachedToWindow()) action.run();
+        });
     }
 
     private void renderEditor(ShengTone.State state) {
@@ -338,7 +374,8 @@ final class ShengToneControls {
     }
 
     private void applyBand(int band, SeekBar view, int level) {
-        if (editable() && page == PAGE_EDITOR && band < sliders.length && sliders[band] == view)
+        if (editable() && page == PAGE_EDITOR
+                && band < sliders.length && sliders[band] == view)
             app.setToneBand(band, level);
     }
 
@@ -401,11 +438,15 @@ final class ShengToneControls {
     }
 
     private void navigateBack() {
+        if (closing) return;
         if (page == PAGE_EDITOR && editable()) showPage(PAGE_STYLES);
+        else if (page == PAGE_STYLES && editable()) leaveStyles();
         else closePage();
     }
 
     private void closePage() {
+        stopMotion();
+        closing = false;
         page = PAGE_HOME;
         tracking = null;
         editorPreset = Integer.MIN_VALUE;
@@ -417,7 +458,7 @@ final class ShengToneControls {
             contentRoot = null;
             View focus = previousFocus;
             previousFocus = null;
-            if (focus != null) focus.post(focus::requestFocus);
+            if (focus != null && focus.isShown()) focus.requestFocus();
         }
         unregisterBack();
     }

@@ -379,6 +379,7 @@ public final class AtmosActivity extends Activity {
         }
         sheet.setContentView(page);
         sheet.setOnDismissListener(d -> { if (selectionPage == sheet) selectionPage = null; });
+        sheet.getWindow().setWindowAnimations(R.style.ShengPickerMotion);
         sheet.show();
         sheet.getWindow().setDecorFitsSystemWindows(false);
         sheet.getWindow().setLayout(-1, -1);
