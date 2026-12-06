@@ -96,7 +96,7 @@ public final class ShengTone {
         equalizer.usePreset((short) preset);
       } else {
         preset = -1;
-        expected = savedLevels();
+        expected = savedLevels("levels");
         applyLevels(expected);
       }
       if (!equalizer.getEnabled() && equalizer.setEnabled(true) != AudioEffect.SUCCESS) {
@@ -108,9 +108,9 @@ public final class ShengTone {
     }
   }
 
-  private int[] savedLevels() {
+  private int[] savedLevels(String parameter) {
     int[] result = new int[equalizer.getNumberOfBands()];
-    String text = preferences.getString(key("levels"), null);
+    String text = preferences.getString(key(parameter), null);
     if (text == null) return result;
     String[] parts = text.split(",", -1);
     if (parts.length != result.length) return result;
@@ -140,9 +140,14 @@ public final class ShengTone {
   void setPreset(int preset) {
     try {
       if (!editable() || preset < -1 || preset >= state.presets.length) return;
-      // Custom mode starts from the current curve, including when leaving a stock preset.
-      if (preset >= 0) equalizer.usePreset((short) preset);
-      capture(preset, null);
+      int[] expected = null;
+      if (preset >= 0) {
+        equalizer.usePreset((short) preset);
+      } else if (selectedEffect == MiSoundAudition.XIAOMI && preferences.contains(key("customLevels"))) {
+        expected = savedLevels("customLevels");
+        applyLevels(expected);
+      }
+      capture(preset, expected);
     } catch (RuntimeException | LinkageError e) {
       fail("select preset", e);
     }
@@ -220,11 +225,11 @@ public final class ShengTone {
       if (saved.length() != 0) saved.append(',');
       saved.append(level);
     }
-    preferences
-        .edit()
-        .putInt(key("preset"), preset)
-        .putString(key("levels"), saved.toString())
-        .apply();
+    SharedPreferences.Editor edit = preferences.edit();
+    if (selectedEffect == MiSoundAudition.XIAOMI && preset == -1) {
+      edit.putString(key("customLevels"), saved.toString());
+    }
+    edit.putInt(key("preset"), preset).putString(key("levels"), saved.toString()).apply();
   }
 
   private void publish(State value) {
