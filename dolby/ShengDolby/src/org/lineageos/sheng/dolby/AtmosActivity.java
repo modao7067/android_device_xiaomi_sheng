@@ -417,7 +417,8 @@ public final class AtmosActivity extends Activity {
     }
 
     private void showEffects() {
-        int[] order = {MiSoundAudition.DOLBY, MiSoundAudition.XIAOMI, MiSoundAudition.HARMAN, MiSoundAudition.OREALITY, MiSoundAudition.HISTEN, MiSoundAudition.VIPER, MiSoundAudition.BOSE, MiSoundAudition.OFF};
+        int[] order = {MiSoundAudition.DOLBY, MiSoundAudition.XIAOMI, MiSoundAudition.HARMAN,
+                MiSoundAudition.VIPER, MiSoundAudition.HISTEN, MiSoundAudition.OREALITY, MiSoundAudition.BOSE, MiSoundAudition.OFF};
         String[] names = new String[order.length];
         pickerHint = controller.oRealityRouteHint();
         pickerHistenHint = controller.histenRouteHint();

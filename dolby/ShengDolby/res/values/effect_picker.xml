@@ -6,7 +6,7 @@
     <string name="effect_picker_next">›</string>
     <string name="effect_picker_speaker">%1$s · Use the tablet speaker or supported headphones</string>
     <string name="effect_oreality" translatable="false">OReality</string>
-    <string name="effect_histen" translatable="false">Huawei Histen</string>
+    <string name="effect_histen">Huawei Histen</string>
     <string name="effect_viper">ViPER4Android</string>
     <string name="effect_picker_speaker_only">%1$s · Use the tablet speaker</string>
     <string name="histen_speaker_only">%1$s · Use the tablet speaker</string>
