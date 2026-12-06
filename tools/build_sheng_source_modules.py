@@ -65,13 +65,6 @@ if args.install_root is None:
                walt_source_receipt_sha256=sha(project/'provenance/walt-compatibility.json'))
     (core/'.kernel-ready.json').write_text(json.dumps(ready,indent=2)+'\n')
     run(['bash',project/'buildmodules.sh'])
-    # `make modules` can relink vmlinux. Its split-BTF base and all modules
-    # now refer to that final link, not the Image copied before this stage.
-    # Derive Image again, preserving the superseded bytes/receipt as evidence.
-    import time
-    run([sys.executable, tools/'sheng_kernel_image.py', '--kernel-out', core,
-         '--objcopy', shutil.which('llvm-objcopy', path=env['PATH']), '--finalize',
-         '--evidence', b/('image-finalization-'+str(time.time_ns()))])
     # Qualification and OTA preparation require fresh generated directories.
     # Regenerate them after successful module compilation on incremental builds.
     for name in ('qualified','android-modules'):
