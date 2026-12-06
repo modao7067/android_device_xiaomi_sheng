@@ -1,0 +1,1 @@
+genfscon sysfs /module/nt36532_touch/parameters/sheng_pen_model_mask u:object_r:vendor_sysfs_sheng_pen_model_mask:s0

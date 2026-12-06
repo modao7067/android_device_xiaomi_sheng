@@ -1,7 +1,36 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "PenController.h"
+#include "PenLeaseJournal.h"
 
 namespace sheng::stylus {
+// Called under the service mutex with no owner. Recovery follows the same THP
+// and mode-20 ordering as release(). A partial cleanup is retried from the
+// durable type and the driver's current bit, including after another crash.
+Result recoverInterrupted(PenLeaseJournal& journal, PenHardware& hardware, int verifiedType) {
+    int type = journal.interruptedType();
+    if (type < 0 || (verifiedType != 3 && verifiedType != 8)) return Result::Error;
+    if (!hardware.stableOn()) return Result::Deferred;
+    int mask = hardware.modelMask();
+    constexpr int supportedModels = (1 << 1) | (1 << 2) | (1 << 3) | (1 << 8);
+    if (mask < 0 || (mask & ~supportedModels)) return Result::Error;
+    const int modelBit = 1 << (type == 0 ? verifiedType : type);
+    if (type == 0) {
+        // A v1 lease has no model identity. Migrate only when the driver has
+        // exactly the model advertised by the freshly verified HID endpoint.
+        if (mask != (1 << verifiedType) || !journal.recordLegacyType(verifiedType)) return Result::Error;
+        type = verifiedType;
+    }
+    // Ready (mode 37) is panel-wide. Never reset it while another model is active.
+    if (mask & ~modelBit) return Result::Deferred;
+    if (!hardware.setMode(37, 0) || !hardware.notifyType(type)) return Result::Deferred;
+    // THP may apply the disconnect itself. Check again before the ioctl fallback.
+    mask = hardware.modelMask();
+    if (mask < 0 || (mask & ~modelBit)) return Result::Deferred;
+    if (mask && !hardware.setMode(20, type)) return Result::Deferred;
+    if (hardware.modelMask() != 0) return Result::Deferred;
+    return journal.finishRecovery() ? Result::Applied : Result::Error;
+}
+
 Result PenController::acquire(int type) {
     if (type != 3 && type != 8) return Result::Invalid;
     if (needsRelease()) return Result::Busy;

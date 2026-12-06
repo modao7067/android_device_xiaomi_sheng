@@ -173,15 +173,19 @@ class Service final : public BnPenController {
         if (quiescing_) {
             *result = static_cast<int32_t>(Result::Busy); return ScopedAStatus::ok();
         }
-        if (journal_.blocked()) {
-            LOG(ERROR) << "Interrupted or unavailable driver journal; refusing guessed connection recovery";
-            *result = static_cast<int32_t>(Result::Error); return ScopedAStatus::ok();
-        }
         if (owner_.get() || controller_.needsRelease()) {
             *result = static_cast<int32_t>(Result::Busy); return ScopedAStatus::ok();
         }
         auto endpoint = PenHidEndpoint::openVerified(product, address);
         if (!endpoint) { *result = static_cast<int32_t>(Result::Invalid); return ScopedAStatus::ok(); }
+        if (journal_.blocked()) {
+            const Result recovered = recoverInterrupted(journal_, *hardware_, endpoint->type());
+            if (recovered != Result::Applied) {
+                *result = static_cast<int32_t>(recovered);
+                return ScopedAStatus::ok();
+            }
+            LOG(INFO) << "Recovered interrupted pen connection before acquiring verified HID";
+        }
         owner_ = owner;
         cookie_ = new DeathCookie{ref<Service>(), ++generation_};
         if (AIBinder_linkToDeath(owner.get(), recipient_, cookie_) != STATUS_OK) {
@@ -189,7 +193,7 @@ class Service final : public BnPenController {
             owner_ = SpAIBinder(); cookie_ = nullptr; ++generation_;
             *result = static_cast<int32_t>(Result::Error); return ScopedAStatus::ok();
         }
-        const Result acquired = journal_.begin() ? controller_.acquire(endpoint->type()) : Result::Error;
+        const Result acquired = journal_.begin(endpoint->type()) ? controller_.acquire(endpoint->type()) : Result::Error;
         *result = static_cast<int32_t>(acquired);
         if (acquired == Result::Applied) {
             LOG(INFO) << "Pressure endpoint type=" << endpoint->type()

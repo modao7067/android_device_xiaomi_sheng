@@ -25,10 +25,15 @@ class FakeHardware final : public PenHardware {
     int connections = 0, disconnects = 0, pressureWrites = 0;
     std::vector<std::pair<int, int>> modes;
     std::vector<int> notifications;
+    int mask = 0;
+    bool stuckMask = false;
+    int maskAfterNotify = -1;
+    int modelMask() override { return mask; }
     bool stableOn() override { return on; }
     bool notifyType(int value) override {
         notifications.push_back(value);
         if (failNotify) { failNotify = false; return false; }
+        if (maskAfterNotify >= 0) mask = maskAfterNotify;
         return true;
     }
     bool setMode(int mode, int value) override {
@@ -39,9 +44,12 @@ class FakeHardware final : public PenHardware {
             if (value & 16) {
                 if (failConnect) { failConnect = false; return false; }
                 ++connections;
+                mask |= 1 << (value & 15);
             } else {
                 if (failDisconnect) { failDisconnect = false; return false; }
+                if (stuckMask) return true;
                 ++disconnects; --connections;
+                mask &= ~(1 << value);
                 require(connections >= 0, "driver connection count cannot become negative");
             }
         }
@@ -213,15 +221,103 @@ void failedModeRequiresRelease() {
     }
 }
 
+void replayInterrupted(int type, bool legacy) {
+    char directory[] = "/tmp/sheng-stylus-recovery-XXXXXX";
+    require(mkdtemp(directory) != nullptr, "create recovery fixture");
+    if (legacy) {
+        const std::string path = std::string(directory) + "/lease";
+        FILE* f = fopen(path.c_str(), "wx");
+        require(f && fputs("sheng-stylus-connection-intent-v1\n", f) >= 0 && fclose(f) == 0,
+                "read the exact marker left by the earlier service");
+    } else {
+        PenLeaseJournal aborted(directory);
+        require(aborted.begin(type), "v2 records the outgoing model");
+    }
+    FakeHardware hw;
+    hw.connections = 1;
+    const int bit = 1 << type;
+    const int other = type == 3 ? 8 : 3;
+    {
+        PenLeaseJournal journal(directory);
+        hw.on = false;
+        require(recoverInterrupted(journal, hw, type) == Result::Deferred, "wait for stable panel");
+        hw.on = true;
+        for (int mask : {-1, 1 << other, 2}) {
+            hw.mask = mask;
+            require(recoverInterrupted(journal, hw, type) != Result::Applied, "protect ambiguous driver state");
+        }
+        hw.mask = bit;
+        if (legacy) {
+            require(recoverInterrupted(journal, hw, other) == Result::Error, "v1 requires matching HID");
+        }
+        require(hw.modes.empty() && hw.notifications.empty(), "do not disturb unrelated connections");
+        hw.failReady = true;
+        require(recoverInterrupted(journal, hw, type) == Result::Deferred, "failed ready reset is retryable");
+        require(journal.interruptedType() == type && hw.notifications.empty(), "type is durable before THP");
+    }
+    {
+        PenLeaseJournal journal(directory);
+        require(journal.interruptedType() == type, "restart after interrupted cleanup retains model");
+        hw.failNotify = true;
+        require(recoverInterrupted(journal, hw, type) == Result::Deferred && hw.disconnects == 0,
+                "THP failure preserves driver ownership");
+        hw.mask = bit;
+        hw.stuckMask = true;
+        require(recoverInterrupted(journal, hw, type) == Result::Deferred && journal.blocked(),
+                "positive ioctl acknowledgement requires driver readback");
+        hw.stuckMask = false;
+        require(recoverInterrupted(journal, hw, type) == Result::Applied && !journal.blocked(),
+                "stable driver readback completes recovery");
+        require(hw.connections == 0 && hw.disconnects == 1, "exactly one successful disconnect");
+        require(recoverInterrupted(journal, hw, type) == Result::Error && hw.disconnects == 1,
+                "completed recovery cannot replay disconnect");
+        PenController pen(hw);
+        uint8_t report[15]{5, 1, 0};
+        require(journal.begin(type) && pen.acquire(type) == Result::Applied && pen.setMode(37, 1) == Result::Applied
+                && pen.forwardPressure(report, sizeof(report)) == Result::Applied, "next verified lease forwards pressure");
+        require(pen.release() == Result::Applied && journal.finish(), "release the new lease");
+    }
+    require(rmdir(directory) == 0, "no stale markers after recovery");
+}
+
+void mixedModelRecovery(int type) {
+    char directory[] = "/tmp/sheng-stylus-mixed-XXXXXX";
+    require(mkdtemp(directory) != nullptr, "create mixed-model fixture");
+    {
+        PenLeaseJournal interrupted(directory);
+        require(interrupted.begin(type), "record one model before simulated process death");
+    }
+    FakeHardware hw;
+    const int bit = 1 << type;
+    const int other = 1 << (type == 3 ? 8 : 3);
+    hw.mask = bit | other;
+    hw.connections = 1;
+    {
+        PenLeaseJournal journal(directory);
+        require(recoverInterrupted(journal, hw, type) == Result::Deferred && hw.modes.empty()
+                && hw.notifications.empty(), "keep shared THP readiness while another model is active");
+        hw.mask = bit;
+        hw.maskAfterNotify = bit | other;
+        require(recoverInterrupted(journal, hw, type) == Result::Deferred && hw.disconnects == 0,
+                "recheck active models after THP acknowledgement");
+        hw.mask = bit;
+        hw.maskAfterNotify = 0;
+        require(recoverInterrupted(journal, hw, type) == Result::Applied && hw.disconnects == 0,
+                "skip duplicate ioctl if THP already removed the model");
+        require(!journal.blocked(), "clear only the recovered lease marker");
+    }
+    require(rmdir(directory) == 0, "mixed-model fixture is empty");
+}
+
 void interruptedServerJournal() {
     char directory[] = "/tmp/sheng-stylus-test-XXXXXX";
     require(mkdtemp(directory) != nullptr, "temporary journal fixture");
     {
         sheng::stylus::PenLeaseJournal first(directory);
-        require(!first.blocked() && first.begin(), "commit connection intent before driver writes");
-        require(!first.begin(), "same process cannot mark a second connection");
+        require(!first.blocked() && first.begin(8), "commit connection intent before driver writes");
+        require(!first.begin(8), "same process cannot mark a second connection");
         sheng::stylus::PenLeaseJournal replacement(directory);
-        require(replacement.blocked() && !replacement.begin(), "concurrent replacement cannot increment driver");
+        require(replacement.blocked() && !replacement.begin(8), "concurrent replacement cannot increment driver");
         require(first.finish(), "acknowledged cleanup removes intent");
     }
     int pipeFds[2];
@@ -231,7 +327,7 @@ void interruptedServerJournal() {
     if (child == 0) {
         close(pipeFds[0]);
         sheng::stylus::PenLeaseJournal owner(directory);
-        const char result = owner.begin() ? 1 : 0;
+        const char result = owner.begin(8) ? 1 : 0;
         if (write(pipeFds[1], &result, 1) != 1) _exit(2);
         for (;;) pause();
     }
@@ -244,19 +340,22 @@ void interruptedServerJournal() {
     require(waitpid(child, &status, 0) == child && WIFSIGNALED(status), "owning process really died");
     {
         sheng::stylus::PenLeaseJournal replacement(directory);
-        require(replacement.blocked() && !replacement.begin(), "SIGKILL marker prevents guessed re-acquisition");
+        require(replacement.blocked() && !replacement.begin(8), "SIGKILL marker prevents guessed re-acquisition");
         require(!replacement.finish(), "replacement cannot erase another process's ambiguous debt");
     }
     require(unlink((std::string(directory) + "/lease").c_str()) == 0, "remove only fixture marker");
     require(rmdir(directory) == 0, "remove empty temporary fixture");
     sheng::stylus::PenLeaseJournal missing(directory);
-    require(missing.blocked() && !missing.begin(), "unavailable journal fails closed");
+    require(missing.blocked() && !missing.begin(8), "unavailable journal fails closed");
 }
 }  // namespace
 int main() {
     deathWhileOff(); partialAcquisition(false); partialAcquisition(true);
     partialRelease(); pressureBoundaries(); wakeRequiresReady(); transientPanelPause();
     failedModeRequiresRelease(); interruptedServerJournal();
+    for (int type : {3, 8}) {
+        replayInterrupted(type, true); replayInterrupted(type, false); mixedModelRecovery(type);
+    }
     printf("PASS assertions=%u: Off death, partial acquire/release, pressure/identity boundaries\n", assertions);
     return 0;
 }
