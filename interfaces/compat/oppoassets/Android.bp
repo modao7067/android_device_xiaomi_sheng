@@ -1,0 +1,49 @@
+// Original OPPO Pad ODM assets. See ../oppoaudio/inputs.tsv for identities.
+cc_defaults {
+    name: "sheng_oppo_audio_prebuilt_defaults",
+    device_specific: true,
+    compile_multilib: "64",
+    strip: { none: true },
+    stl: "none",
+    shared_libs: ["liblog", "libdl", "libm", "libc"],
+    visibility: ["//visibility:private"],
+}
+
+cc_prebuilt_library_shared {
+    name: "libsheng_oppo_mnn",
+    defaults: ["sheng_oppo_audio_prebuilt_defaults"],
+    stem: "libMNN",
+    srcs: ["libMNN.so"],
+}
+
+cc_prebuilt_library_shared {
+    name: "libsheng_oppo_audiox",
+    defaults: ["sheng_oppo_audio_prebuilt_defaults"],
+    stem: "liboplus_audiox",
+    srcs: ["liboplus_audiox.so"],
+    shared_libs: ["libsheng_oppo_mnn"],
+}
+
+prebuilt_etc {
+    name: "sheng_oppo_oreality_music",
+    device_specific: true,
+    src: "HP_MUSIC.bin",
+    filename_from_src: true,
+    sub_dir: "audio/audiox_param",
+}
+
+prebuilt_etc {
+    name: "sheng_oppo_room_music",
+    device_specific: true,
+    src: "SPAT_AUDIOX_ROOMMODEL_MUSIC.bin",
+    filename_from_src: true,
+    sub_dir: "spatializer",
+}
+
+prebuilt_etc {
+    name: "sheng_oppo_spatial_music",
+    device_specific: true,
+    src: "HP_MUSIC_ANALOG.bin",
+    filename_from_src: true,
+    sub_dir: "spatializer",
+}

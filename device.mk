@@ -165,6 +165,13 @@ PRODUCT_PACKAGES += \
 # Stock sheng MiSound and its private VNDK 33 message ABI.
 PRODUCT_PACKAGES += libsheng_misoundfx
 
+# OReality headphone playback and its stock AudioX tuning.
+PRODUCT_PACKAGES += \
+    libsheng_oreality_effect \
+    libsheng_oppo_audiox \
+    sheng_oppo_oreality_music \
+    sheng_oppo_room_music
+
 # DRM
 PRODUCT_PACKAGES += \
     android.hardware.drm-service.clearkey
