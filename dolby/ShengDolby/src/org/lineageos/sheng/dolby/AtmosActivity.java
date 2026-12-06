@@ -39,11 +39,11 @@ public final class AtmosActivity extends Activity {
     // UI-only row until a Bose implementation and configuration have been verified.
     private static final int BOSE_UNAVAILABLE = -2;
     private static final int[] EFFECT_TITLES = {R.string.effect_off, R.string.effect_xiaomi,
-            R.string.effect_harman, R.string.app_name, R.string.effect_oreality, R.string.effect_histen};
+            R.string.effect_harman, R.string.app_name, R.string.effect_oreality, R.string.effect_histen, R.string.effect_viper};
     private TextView effectValue;
     private android.app.Dialog selectionPage;
     private android.app.Dialog effectPicker;
-    private int pickerHint, pickerHistenHint, pickerSelection;
+    private int pickerHint, pickerHistenHint, pickerViperHint, pickerSelection;
     private HistenStatus pickerHistenStatus;
     private int checkedEffect = MiSoundAudition.UNKNOWN;
     private TextView listenStatus;
@@ -66,6 +66,7 @@ public final class AtmosActivity extends Activity {
             if (!dragging && seen != controller.getState().version) update();
             if (effectPicker != null && effectPicker.isShowing()
                     && (pickerHint != controller.oRealityRouteHint() || pickerHistenHint != controller.histenRouteHint()
+                        || pickerViperHint != controller.viperRouteHint()
                         || pickerHistenStatus != controller.getState().histen || pickerSelection != checkedEffect)) {
                 effectPicker.dismiss();
                 showEffects();
@@ -358,10 +359,11 @@ public final class AtmosActivity extends Activity {
     }
 
     private void showEffects() {
-        int[] order = {MiSoundAudition.DOLBY, MiSoundAudition.XIAOMI, MiSoundAudition.HARMAN, MiSoundAudition.OREALITY, MiSoundAudition.HISTEN, BOSE_UNAVAILABLE, MiSoundAudition.OFF};
+        int[] order = {MiSoundAudition.DOLBY, MiSoundAudition.XIAOMI, MiSoundAudition.HARMAN, MiSoundAudition.OREALITY, MiSoundAudition.HISTEN, MiSoundAudition.VIPER, BOSE_UNAVAILABLE, MiSoundAudition.OFF};
         String[] names = new String[order.length];
         pickerHint = controller.oRealityRouteHint();
         pickerHistenHint = controller.histenRouteHint();
+        pickerViperHint = controller.viperRouteHint();
         pickerHistenStatus = controller.getState().histen;
         pickerSelection = checkedEffect;
         int checked = -1;
@@ -378,6 +380,7 @@ public final class AtmosActivity extends Activity {
                 hint = R.string.effect_picker_unavailable;
             else if (order[i] == MiSoundAudition.OREALITY) hint = pickerHint;
             else if (order[i] == MiSoundAudition.HISTEN) hint = pickerHistenHint;
+            else if (order[i] == MiSoundAudition.VIPER) hint = pickerViperHint;
             if (hint != 0) { unavailable[i] = true; names[i] = getString(hint, names[i]); }
             if (order[i] == checkedEffect) {
                 if (order[i] == MiSoundAudition.HISTEN && pickerHistenStatus != HistenStatus.ACTIVE) {

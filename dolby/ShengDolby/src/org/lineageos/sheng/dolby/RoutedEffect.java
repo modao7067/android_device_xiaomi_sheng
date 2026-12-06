@@ -11,6 +11,8 @@ import java.util.function.IntSupplier;
 /** Single worker-owned output-mix handle shared by the routed insert effects. */
 final class RoutedEffect {
   static final UUID HISTEN_SPEAKER = UUID.fromString("20cc2639-f52a-44e0-916b-7beead839d54");
+  static final UUID VIPER_SPEAKER = UUID.fromString("90380da3-8536-4744-a6a3-5731970e640f");
+  private static final int VIPER_SPEAKER_OPTIMIZATION = 65603;
   private final IntFunction<UUID> targetForMode;
   private final IntSupplier speakerLevel;
   private final Consumer<AudioEffect> watch;
@@ -38,6 +40,18 @@ final class RoutedEffect {
       throw new IllegalStateException("OReality speaker level readback mismatch");
   }
 
+  private boolean viperOptimizationMatches(int expected) {
+    // The system wrapper returns the last successful SET as one int32.
+    int[] value = {-1};
+    return engine.getParameter(VIPER_SPEAKER_OPTIMIZATION, value) == 1 && value[0] == expected;
+  }
+
+  private void setViperOptimization(int value) {
+    if (!engine.hasControl() || engine.setParameter(VIPER_SPEAKER_OPTIMIZATION, value) != AudioEffect.SUCCESS
+        || !viperOptimizationMatches(value))
+      throw new IllegalStateException("Unable to verify ViPER speaker optimization " + value);
+  }
+
   void enable(int mode) {
     UUID target = targetForMode.apply(mode);
     if (target == null)
@@ -51,6 +65,7 @@ final class RoutedEffect {
     if (!target.equals(engine.getDescriptor().uuid))
       throw new IllegalStateException("Unexpected effect implementation for " + target);
     if (isORealitySpeaker()) syncSpeakerLevel();
+    if (VIPER_SPEAKER.equals(target)) setViperOptimization(1);
     if (!target.equals(targetForMode.apply(mode)) || !engine.hasControl()
         || (!engine.getEnabled() && engine.setEnabled(true) != AudioEffect.SUCCESS))
       throw new IllegalStateException("Unable to enable " + target + " on media route");
@@ -58,7 +73,8 @@ final class RoutedEffect {
 
   boolean verified(int mode) {
     return engine != null && implementation.equals(targetForMode.apply(mode))
-        && implementation.equals(engine.getDescriptor().uuid) && engine.hasControl() && engine.getEnabled();
+        && implementation.equals(engine.getDescriptor().uuid) && engine.hasControl() && engine.getEnabled()
+        && (!VIPER_SPEAKER.equals(implementation) || viperOptimizationMatches(1));
   }
 
   HistenStatus readHistenStatus(BooleanSupplier mediaPlaying) {
@@ -69,6 +85,16 @@ final class RoutedEffect {
 
   void stop() {
     if (engine == null) return;
+    try {
+      if (VIPER_SPEAKER.equals(implementation) && VIPER_SPEAKER.equals(engine.getDescriptor().uuid))
+        setViperOptimization(0);
+    } finally {
+      // Even a rejected parameter command must not leave the insert processing audio.
+      disableAndRelease();
+    }
+  }
+
+  private void disableAndRelease() {
     if (engine.getEnabled() && (!engine.hasControl()
         || engine.setEnabled(false) != AudioEffect.SUCCESS || engine.getEnabled()))
       throw new IllegalStateException("Unable to disable previous effect " + implementation);

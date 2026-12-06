@@ -30,7 +30,8 @@ public final class AtmosApplication extends ContextWrapper {
       EFFECT_HARMAN = 2,
       EFFECT_DOLBY = 3,
       EFFECT_OREALITY = 4,
-      EFFECT_HISTEN = 5;
+      EFFECT_HISTEN = 5,
+      EFFECT_VIPER = 6;
   private static final UUID MI_SOUND = UUID.fromString("5b8e36a5-144a-4c38-b1d7-0002a5d5c51b");
   static final int SCENE_MUSIC = 1, SCENE_MOVIE = 2, SCENE_AUTO = 4;
   private static final int MI_SCENE_PARAMETER = 15;
@@ -106,9 +107,10 @@ public final class AtmosApplication extends ContextWrapper {
   private AudioEffect miSound;
   private final RoutedEffect routedEffect;
   private boolean monitoringRoute;
-  private boolean headphonesRegistered, speakerRegistered, histenRegistered;
+  private boolean headphonesRegistered, speakerRegistered, histenRegistered, viperRegistered;
   private volatile int oRealityRouteHint = R.string.effect_picker_unavailable;
   private volatile int histenRouteHint = R.string.effect_picker_unavailable;
+  private volatile int viperRouteHint = R.string.effect_picker_unavailable;
   private IBinder audioServer;
   private long version;
   private final ConcurrentHashMap<String, AtomicLong> parameterVersions = new ConcurrentHashMap<>();
@@ -121,8 +123,8 @@ public final class AtmosApplication extends ContextWrapper {
     audioServer = null;
     try { routedEffect.serverDied(); }
     catch (RuntimeException error) { Log.w("ShengDolby", "Release after server death", error); }
-    headphonesRegistered = speakerRegistered = histenRegistered = false;
-    oRealityRouteHint = histenRouteHint = R.string.effect_picker_unavailable;
+    headphonesRegistered = speakerRegistered = histenRegistered = viperRegistered = false;
+    oRealityRouteHint = histenRouteHint = viperRouteHint = R.string.effect_picker_unavailable;
     if (effect != null) {
       try {
         effect.release();
@@ -208,6 +210,8 @@ public final class AtmosApplication extends ContextWrapper {
 
   int histenRouteHint() { return histenRouteHint; }
 
+  int viperRouteHint() { return viperRouteHint; }
+
   private int mediaOutputType() {
     if (!monitoringRoute) return AudioDeviceInfo.TYPE_UNKNOWN;
     try {
@@ -226,17 +230,25 @@ public final class AtmosApplication extends ContextWrapper {
         || (OReality.HEADPHONES.equals(oppo) && headphonesRegistered);
     oRealityRouteHint = oppoAvailable ? 0 : oppo == null && (headphonesRegistered || speakerRegistered)
         ? R.string.effect_picker_speaker : R.string.effect_picker_unavailable;
-    histenRouteHint = !histenRegistered ? R.string.effect_picker_unavailable
-        : output == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ? 0 : R.string.histen_speaker_only;
+    histenRouteHint = speakerOnlyHint(histenRegistered, output);
+    viperRouteHint = speakerOnlyHint(viperRegistered, output);
+    if (mode == EFFECT_VIPER && viperRouteHint == 0) return RoutedEffect.VIPER_SPEAKER;
     if (mode == EFFECT_HISTEN && histenRouteHint == 0) return RoutedEffect.HISTEN_SPEAKER;
     return mode == EFFECT_OREALITY && oppoAvailable ? oppo : null;
   }
 
+  private static int speakerOnlyHint(boolean registered, int output) {
+    if (!registered) return R.string.effect_picker_unavailable;
+    return output == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ? 0 : R.string.effect_picker_speaker_only;
+  }
+
   private void refreshRoutedRegistry() {
-    headphonesRegistered = speakerRegistered = histenRegistered = false;
+    headphonesRegistered = speakerRegistered = histenRegistered = viperRegistered = false;
+    viperRouteHint = R.string.effect_picker_unavailable;
     var descriptors = AudioEffect.queryEffects();
     if (descriptors != null) for (var descriptor : descriptors) {
       headphonesRegistered |= OReality.HEADPHONES.equals(descriptor.uuid);
+      viperRegistered |= RoutedEffect.VIPER_SPEAKER.equals(descriptor.uuid);
       histenRegistered |= RoutedEffect.HISTEN_SPEAKER.equals(descriptor.uuid);
       speakerRegistered |= OReality.SPEAKER.equals(descriptor.uuid);
     }
@@ -338,7 +350,7 @@ public final class AtmosApplication extends ContextWrapper {
   }
 
   private static boolean isRouted(int mode) {
-    return mode == EFFECT_OREALITY || mode == EFFECT_HISTEN;
+    return mode == EFFECT_OREALITY || mode == EFFECT_HISTEN || mode == EFFECT_VIPER;
   }
 
   private static boolean supported(int mode) {
@@ -823,8 +835,10 @@ public final class AtmosApplication extends ContextWrapper {
       try { routedEffect.stop(); }
       catch (RuntimeException cleanup) { failure.addSuppressed(cleanup); }
       reportError(failure);
+      // An explicit Off request must never roll back by reactivating ViPER.
       if (workerGeneration == requestGeneration
           && desiredEffect != committedEffect
+          && !(desiredEffect == EFFECT_OFF && committedEffect == EFFECT_VIPER)
           && effect != null) {
         desiredEffect = committedEffect;
         try {
