@@ -89,6 +89,13 @@ int main(int argc, char **argv) {
     command(h, EFFECT_CMD_ENABLE);
     char last = 0, preset = 0;
     for (const char *mode = argv[2]; *mode; ++mode) {
+#ifdef SHENG_CURE_PRODUCT_TEST
+        if ((mode - argv[2]) % 8 == 0) {
+            EndpointRequest current{};
+            current.generation = token(h);
+            check(!attest(h, current), "renew static replay endpoint during playback");
+        }
+#endif
         if (*mode != last) {
             check(*mode == '-' || (*mode >= '0' && *mode <= '2'), "mode");
             if (*mode != '-' && *mode != preset) {

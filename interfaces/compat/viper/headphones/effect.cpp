@@ -4,9 +4,11 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <mutex>
 #include <new>
 
 #include "ViPER4Android.h"
+#include "endpoint.h"
 #include "viper/effects/Cure.h"
 #include "viper/effects/SoftwareLimiter.h"
 
@@ -23,6 +25,7 @@ const effect_descriptor_t descriptor{
     .name = "ViPER Cure headphone crossfeed",
     .implementor = "AndroidAudioMods / sheng",
 };
+using namespace cure_endpoint;
 constexpr size_t maxFrames = 4096;
 // ViPER::DispatchCommand(PARAM_CURE_CROSS_FEED_STRENGTH).
 constexpr Crossfeed::Preset presets[] = {{650, 95}, {700, 60}, {700, 45}};
@@ -33,9 +36,41 @@ struct State {
   float scratch[2 * maxFrames];
   effect_config_t cfg{};
   uint32_t device = AUDIO_DEVICE_NONE;
+  std::mutex lock;
+  uint32_t generation = nextGeneration();
+  uint64_t address = 0;
+  Clock::time_point until{};
   int strength = 2;
   bool configured = false, active = false, crossfeed = false;
 
+  void revoke() {
+    generation = nextGeneration();
+    address = 0;
+    reset();
+  }
+  void expire() {
+    if (address && Clock::now() >= until) revoke();
+  }
+  int setEvidence(const void* data, uint32_t size) {
+    if (size == sizeof(uint32_t)) {
+      uint32_t value;
+      memcpy(&value, data, sizeof(value));
+      revoke();
+      return value == 0 ? 0 : -EINVAL;
+    }
+    expire();
+    Evidence e{};
+    if (size == sizeof(e)) memcpy(&e, data, size);
+    uint64_t next = (uint64_t(e.addressHi24) << 24) | e.addressLo24;
+    if (!configured || device != AUDIO_DEVICE_OUT_BLUETOOTH_A2DP ||
+        !valid(e, generation) || (address && address != next)) {
+      revoke();
+      return -EINVAL;
+    }
+    address = next;
+    until = Clock::now() + kLease;
+    return 0;
+  }
   void reset() {
     cure.Reset();
     for (auto& side : limiter) side.Reset();
@@ -55,7 +90,10 @@ int32_t process(effect_handle_t h, audio_buffer_t* in, audio_buffer_t* out) {
       in->frameCount != out->frameCount || in->frameCount > maxFrames)
     return -EINVAL;
   auto& s = *reinterpret_cast<State*>(h);
-  if (!s.configured || !s.active || !headphone(s.device)) return -ENODATA;
+  std::lock_guard guard(s.lock);
+  s.expire();
+  if (!s.configured || !s.active || (!headphone(s.device) && !s.address))
+    return -ENODATA;
   const size_t frames = in->frameCount;
   memcpy(s.scratch, in->raw, frames * 2 * sizeof(float));
   s.cure.Process(s.scratch, frames);
@@ -89,15 +127,17 @@ int32_t command(effect_handle_t h, uint32_t cmd, uint32_t size, void* data,
                 uint32_t* capacity, void* reply) {
   if (!h) return -EINVAL;
   auto& s = *reinterpret_cast<State*>(h);
+  std::lock_guard guard(s.lock);
   if (cmd == EFFECT_CMD_RESET) {
-    s.reset();
+    s.revoke();
     return 0;
   }
   if (cmd == EFFECT_CMD_SET_DEVICE) {
     if (!data || size != sizeof(uint32_t)) return -EINVAL;
     uint32_t route;
     memcpy(&route, data, sizeof(route));
-    if (route != s.device) s.reset();
+    if (route != s.device || route == AUDIO_DEVICE_OUT_BLUETOOTH_A2DP)
+      s.revoke();
     s.device = route;
     return 0;
   }
@@ -117,7 +157,7 @@ int32_t command(effect_handle_t h, uint32_t cmd, uint32_t size, void* data,
       s.cure.SetEnable(false);
       s.cure.SetSamplingRate(48000);
       s.cure.SetPreset(presets[s.strength]);
-      s.reset();
+      s.revoke();
       break;
     case EFFECT_CMD_SET_CONFIG: {
       if (!data || size != sizeof(effect_config_t)) return -EINVAL;
@@ -130,6 +170,7 @@ int32_t command(effect_handle_t h, uint32_t cmd, uint32_t size, void* data,
           (cfg.outputCfg.accessMode != EFFECT_BUFFER_ACCESS_WRITE &&
            cfg.outputCfg.accessMode != EFFECT_BUFFER_ACCESS_ACCUMULATE))
         return -EINVAL;
+      if (s.device == AUDIO_DEVICE_OUT_BLUETOOTH_A2DP) s.revoke();
       s.cfg = cfg;
       s.configured = true;
       break;
@@ -140,24 +181,47 @@ int32_t command(effect_handle_t h, uint32_t cmd, uint32_t size, void* data,
       break;
     case EFFECT_CMD_DISABLE:
       s.active = false;
-      s.reset();
+      s.revoke();
       break;
     case EFFECT_CMD_GET_PARAM:
     case EFFECT_CMD_SET_PARAM: {
       bool set = cmd == EFFECT_CMD_SET_PARAM;
-      size_t required = set ? sizeof(Scalar) : offsetof(Scalar, value);
-      if (!data || size < required) return -EINVAL;
+      constexpr size_t header = offsetof(Scalar, value);
+      if (!data || size < header) return -EINVAL;
       Scalar p{};
-      memcpy(&p, data, required);
+      memcpy(&p, data, header);
+      if (set && p.id == kEvidence) {
+        if (p.psize != 4 || p.vsize != size - header) {
+          s.revoke();
+          return -EINVAL;
+        }
+        int rc =
+            s.setEvidence(static_cast<const char*>(data) + header, p.vsize);
+        memcpy(reply, &rc, sizeof(rc));
+        *capacity = sizeof(rc);
+        return 0;
+      }
       if (p.psize != 4 || p.vsize != 4 ||
           (p.id != PARAM_CURE_CROSS_FEED_ENABLED &&
-           p.id != PARAM_CURE_CROSS_FEED_STRENGTH))
+           p.id != PARAM_CURE_CROSS_FEED_STRENGTH &&
+           (set || p.id != kGeneration)))
         return -EINVAL;
+      if (set) {
+        if (size != sizeof(p)) return -EINVAL;
+        memcpy(&p, data, sizeof(p));
+      }
       bool toggle = p.id == PARAM_CURE_CROSS_FEED_ENABLED;
       if (!set) {
         if (*capacity < sizeof(p)) return -EINVAL;
         p.status = 0;
-        p.value = toggle ? s.crossfeed : s.strength;
+        if (p.id == kGeneration) {
+          s.expire();
+          p.value = s.configured && s.device == AUDIO_DEVICE_OUT_BLUETOOTH_A2DP
+                        ? static_cast<int32_t>(s.generation)
+                        : 0;
+        } else {
+          p.value = toggle ? s.crossfeed : s.strength;
+        }
         memcpy(reply, &p, sizeof(p));
         *capacity = sizeof(p);
         return 0;

@@ -19,6 +19,151 @@ static int readParam(effect_handle_t h, int key) {
         "get param");
   return reply[4];
 }
+// Match AudioEffect.setParameter(byte[], byte[]) with a 4-byte key and
+// 32-byte, native-endian value. Keep the client independent of endpoint.h.
+struct EndpointRequest {
+  int32_t status = 0, psize = 4, vsize = 32, key = 0x53484301;
+  int32_t version = 1, generation, count = 1, type = 0x80;
+  int32_t category = 0, cod = 0x0404, high = 0x123456, low = 0x789abc;
+};
+static_assert(sizeof(EndpointRequest) == 48);
+static int token(effect_handle_t h) { return readParam(h, 0x53484302); }
+static int attest(effect_handle_t h, EndpointRequest proof) {
+  unsigned n = sizeof(int);
+  int status = -1;
+  check(!(*h)->command(h, EFFECT_CMD_SET_PARAM, sizeof(proof), &proof, &n,
+                       &status) &&
+            n == sizeof(status),
+        "endpoint reply");
+  return status;
+}
+static void endpointChecks(effect_handle_t h, effect_config_t cfg,
+                           audio_buffer_t& in, audio_buffer_t& out) {
+  constexpr uint32_t generic = AUDIO_DEVICE_OUT_BLUETOOTH_A2DP;
+  auto approve = [&]() {
+    EndpointRequest p{};
+    p.generation = token(h);
+    check(p.generation && !attest(h, p), "authenticated generic A2DP");
+    return p;
+  };
+  route(h, generic);
+  EndpointRequest p = approve();
+  for (auto pair :
+       {std::pair<int, int>{0, 0x0404}, {0, 0x0418}, {3, 0}, {3, 0x0418}}) {
+    p.category = pair.first;
+    p.cod = pair.second;
+    check(!attest(h, p) && !(*h)->process(h, &in, &out),
+          "renew verified endpoint");
+  }
+  for (int i = 0; i < 15; ++i) {
+    auto bad = approve();
+    switch (i) {
+      case 0:
+        bad.version = 0;
+        break;
+      case 1:
+        bad.generation = 0;
+        break;
+      case 2:
+        bad.count = 2;
+        break;
+      case 3:
+        bad.type = AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER;
+        break;
+      case 4:
+        bad.category = 2;
+        break;
+      case 5:
+        bad.cod = 0;
+        break;
+      case 6:
+        bad.cod = 0x0414;
+        break;
+      case 7:
+        bad.cod = 0x0408;
+        break;
+      case 8:
+        bad.high = bad.low = 0;
+        break;
+      case 9:
+        bad.high = bad.low = 0xffffff;
+        break;
+      case 10:
+        bad.high = 0x020000;
+        bad.low = 0;
+        break;
+      case 11:
+        bad.low = 0x1000000;
+        break;
+      case 12:
+        ++bad.low;
+        break;  // New address requires explicit revocation.
+      case 13:
+        bad.category = 3;
+        bad.cod = 0x0414;
+        break;
+      case 14:
+        bad.category = 1;
+        break;
+    }
+    check(attest(h, bad) == -EINVAL, "reject invalid endpoint");
+    disabled(h, in, out);
+  }
+  for (int i = 0; i < 7; ++i) {
+    auto old = approve();
+    switch (i) {
+      case 0:
+        route(h, generic);
+        break;
+      case 1:
+        parameter(h, 0x53484301, 0);
+        break;
+      case 2:
+        reset(h);
+        break;
+      case 3:
+        command(h, EFFECT_CMD_DISABLE);
+        command(h, EFFECT_CMD_ENABLE);
+        break;
+      case 4:
+        command(h, EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg));
+        break;
+      case 5:
+        sleep(4);
+        break;
+      case 6:
+        command(h, EFFECT_CMD_INIT);
+        command(h, EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg));
+        command(h, EFFECT_CMD_ENABLE);
+        route(h, generic);
+        break;
+    }
+    disabled(h, in, out);
+    check(old.generation != token(h) && attest(h, old) == -EINVAL,
+          "reject stale proof");
+  }
+  auto malformed = approve();
+  malformed.vsize = 28;
+  unsigned capacity = sizeof(int);
+  int status = -1;
+  check((*h)->command(h, EFFECT_CMD_SET_PARAM, sizeof(malformed), &malformed,
+                      &capacity, &status) == -EINVAL,
+        "malformed packet");
+  disabled(h, in, out);
+  for (uint32_t device : {uint32_t(AUDIO_DEVICE_OUT_SPEAKER),
+                          uint32_t(AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_SPEAKER),
+                          uint32_t(AUDIO_DEVICE_OUT_BLUETOOTH_SCO),
+                          generic | AUDIO_DEVICE_OUT_SPEAKER}) {
+    auto old = approve();
+    route(h, device);
+    check(!token(h) && attest(h, old) == -EINVAL, "reject non-headphone route");
+    disabled(h, in, out);
+    route(h, generic);
+  }
+  fprintf(stderr,
+          "generic A2DP: 4 classifications, 15 negative proofs, 7 revocations, "
+          "4 blocked routes OK\n");
+}
 static void productChecks(audio_effect_library_t* lib, effect_handle_t h,
                           const effect_uuid_t& uuid, effect_config_t cfg,
                           audio_buffer_t& in, audio_buffer_t& out) {
@@ -122,7 +267,21 @@ static void productChecks(audio_effect_library_t* lib, effect_handle_t h,
   small.frameCount = 4096;
   check(!(*h)->process(h, &small, &small) && !memcmp(src, split, sizeof(src)),
         "in-place 4096 frames");
+  endpointChecks(h, cfg, in, out);
+  effect_handle_t other{};
+  check(!lib->create_effect(&uuid, 2, 1, &other), "second Cure instance");
+  command(other, EFFECT_CMD_INIT);
+  command(other, EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg));
+  route(other, AUDIO_DEVICE_OUT_BLUETOOTH_A2DP);
+  EndpointRequest stale{};
+  stale.generation = token(h);
+  check(stale.generation && token(other) && attest(other, stale) == -EINVAL,
+        "reject token from different instance");
+  check(!lib->release_effect(other), "release second instance");
   command(h, EFFECT_CMD_INIT);
   command(h, EFFECT_CMD_SET_CONFIG, &cfg, sizeof(cfg));
-  route(h, AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES);
+  route(h, AUDIO_DEVICE_OUT_BLUETOOTH_A2DP);
+  EndpointRequest proof{};
+  proof.generation = token(h);
+  check(proof.generation && !attest(h, proof), "authenticate complete PCM run");
 }
