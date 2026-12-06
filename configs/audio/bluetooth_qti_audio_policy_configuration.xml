@@ -35,9 +35,9 @@
     </devicePorts>
     <routes>
         <route type="mix" sink="BT A2DP Out"
-               sources="a2dp output,a2dp spatial output"/>
+               sources="a2dp spatial output"/>
         <route type="mix" sink="BT A2DP Headphones"
-               sources="a2dp output,a2dp spatial output"/>
+               sources="a2dp spatial output"/>
         <route type="mix" sink="BT A2DP Speaker"
                sources="a2dp output"/>
         <route type="mix" sink="BT Hearing Aid Out"
