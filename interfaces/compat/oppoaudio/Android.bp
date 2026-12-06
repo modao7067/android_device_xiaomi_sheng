@@ -17,3 +17,15 @@ cc_library_static {
     cflags: ["-Wall", "-Wextra", "-Werror"],
     visibility: ["//visibility:private"],
 }
+
+cc_library_shared {
+    name: "libsheng_oreality_effect",
+    device_specific: true,
+    compile_multilib: "64",
+    relative_install_path: "soundfx",
+    srcs: ["legacy_effect.c", "oreality.c"],
+    cflags: ["-Wall", "-Wextra", "-Werror", "-fvisibility=hidden", "-DSHENG_AUDIOX_DLOPEN"],
+    header_libs: ["libhardware_headers"],
+    shared_libs: ["libdl"],
+    visibility: ["//visibility:private"],
+}
