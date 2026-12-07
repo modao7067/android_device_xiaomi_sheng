@@ -40,7 +40,7 @@ class Elf:
                 at = section[4]+address-section[3]
                 return self.data[at:at+size]
         raise ValueError(hex(address))
-    def isolate(self, rename, soname):
+    def isolate(self, rename, soname, source_soname='libstagefright_foundation.so'):
         # Same-length names prevent shifts and preserve relative code/data
         # references. GNU hash uses one bucket, keeping dynsym indices intact.
         for index, _, old in self.symbols:
@@ -51,7 +51,7 @@ class Elf:
         dyn = self.sections['.dynamic']
         for offset in range(dyn[4], dyn[4]+dyn[5], 16):
             tag, index = struct.unpack_from('<QQ', self.data, offset)
-            if tag in (1, 14) and self.string(index) == 'libstagefright_foundation.so':
+            if tag in (1, 14) and self.string(index) == source_soname:
                 self.replace(index, soname)
         table = self.sections['.gnu.hash']
         _, first, _, shift = struct.unpack_from('<IIII', self.data, table[4])
