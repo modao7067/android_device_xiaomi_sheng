@@ -2370,8 +2370,12 @@ int PayloadBuilder::getBtDeviceKV(int dev_id, std::vector<std::pair<int,int>>& d
         codecFormat, isAbrEnabled, isHostless);
     std::vector<std::pair<selector_type_t, std::string>> filled_selector_pairs;
 
-    filled_selector_pairs.push_back(std::make_pair(CODECFORMAT_SEL,
-                                   btCodecFormatLUT.at(codecFormat)));
+    auto format = btCodecFormatLUT.find(codecFormat);
+    if (format == btCodecFormatLUT.end()) {
+        PAL_ERR(LOG_TAG, "Unknown Bluetooth codec format %#x", codecFormat);
+        return -EINVAL;
+    }
+    filled_selector_pairs.push_back(std::make_pair(CODECFORMAT_SEL, format->second));
 
     if (dev_id == PAL_DEVICE_OUT_BLUETOOTH_A2DP ||
         dev_id == PAL_DEVICE_OUT_BLUETOOTH_BLE ||

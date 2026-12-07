@@ -102,6 +102,7 @@ void Bluetooth::updateDeviceAttributes()
              codecConfig.sample_rate == 48000))
             deviceAttr.config.sample_rate = codecConfig.sample_rate * 2;
         break;
+    case CODEC_TYPE_LHDC:
     case CODEC_TYPE_LDAC:
     case CODEC_TYPE_APTX_AD:
         if (codecType == ENC &&
@@ -126,6 +127,7 @@ void Bluetooth::updateDeviceAttributes()
 bool Bluetooth::isPlaceholderEncoder()
 {
     switch (codecFormat) {
+        case CODEC_TYPE_LHDC:
         case CODEC_TYPE_LDAC:
         case CODEC_TYPE_APTX_AD:
         case CODEC_TYPE_APTX_AD_SPEECH:
