@@ -51,10 +51,19 @@ final class SpatialHeadphones {
 
     /** AudioService has no membership ownership token. Only claim a confirmed transition from off. */
     abstract static class Member {
-        abstract int state();
+        abstract int saved();
         abstract boolean enabled();
         abstract void enable(boolean on);
         abstract boolean remember(boolean owned);
+
+        final int state() {
+            int saved = saved();
+            return saved == (enabled() ? ON : OFF) ? saved : UNKNOWN;
+        }
+
+        final boolean awaitingEnabledSave() {
+            return saved() == OFF && enabled();
+        }
 
         final boolean acquire() {
             int state = state();
@@ -62,7 +71,9 @@ final class SpatialHeadphones {
             if (state != OFF) return false;
             enable(true);
             if (!enabled()) return false;
-            if (remember(true)) return true;
+            // Keep the receipt for this observed transition, but defer renderer writes
+            // until the matching persisted member also reads ON.
+            if (remember(true)) return state() == ON;
             enable(false);
             return false;
         }

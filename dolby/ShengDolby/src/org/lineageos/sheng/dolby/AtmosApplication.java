@@ -444,12 +444,12 @@ public final class AtmosApplication extends ContextWrapper {
   void requestBoseOfferRefresh() { boseOffers.request(); }
 
   private void refreshBoseOffer() {
-    if (boseExit != null) {
-      offeredBoseExit = null;
-      boseRouteHint = R.string.effect_picker_unavailable;
-      return;
-    }
     try {
+      if (boseExit != null || spatial.awaitingMemberSave()) {
+        offeredBoseExit = null;
+        boseRouteHint = R.string.effect_picker_unavailable;
+        return;
+      }
       spatial.route();
       updateBoseOffer(mediaOutputType());
     } catch (RuntimeException unavailable) {
@@ -676,6 +676,7 @@ public final class AtmosApplication extends ContextWrapper {
 
   private boolean beginBoseSelection(String offeredKey, long generation) {
     try {
+      if (spatial.awaitingMemberSave()) return false;
       int output = mediaOutputType();
       spatial.route();
       String owned = desiredEffect == EFFECT_OREALITY ? spatial.boseExitEndpoint() : null;
@@ -1212,6 +1213,10 @@ public final class AtmosApplication extends ContextWrapper {
         if (step == BoseSpatialExit.Step.CANCEL) throw new IllegalStateException(
             "Spatial headphone exit changed or timed out: routed=" + (route != null)
                 + " sameEndpoint=" + boseExit.endpoint.equals(route) + " cleanupComplete=" + released);
+      }
+      if (desiredEffect == EFFECT_OREALITY && spatial.awaitingMemberSave()) {
+        retryDelay = 750;
+        return;
       }
       refreshRoutedRegistry();
       UUID target = availableImplementation(desiredEffect);

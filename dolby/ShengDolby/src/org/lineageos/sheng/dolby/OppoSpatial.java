@@ -106,11 +106,22 @@ final class OppoSpatial {
                 && endpoint.equalTypeAddress(d);
     }
 
+    // PixelOS refreshes and reschedules inventory persistence on a BT category query.
+    // Match the selected policy endpoint using identity alone while live ON is being saved.
+    boolean awaitingMemberSave() {
+        if (!selected || endpoint == null || selectedKey == null || !selectedKey.equals(requestKey)) return false;
+        var devices = audio.getDevicesForAttributes(media);
+        if (devices.size() != 1) return false;
+        var routed = devices.get(0);
+        return SpatialHeadphones.sameEndpoint(endpoint.getInternalType(), endpoint.getAddress(),
+                routed.getInternalType(), routed.getAddress()) && headphones.awaitingEnabledSave(routed);
+    }
+
     void route() {
-        hint = R.string.effect_picker_unavailable;
-        endpoint = null;
-        requestKey = null;
         try {
+            if (awaitingMemberSave()) return;
+            hint = R.string.effect_picker_unavailable;
+            requestKey = null;
             endpoint = mediaEndpoint();
             if (endpoint == null) { hint = R.string.spatial_route; return; }
             if (!registered) return;
@@ -120,7 +131,12 @@ final class OppoSpatial {
             // Validate its render mode once playback has attached an output.
             if (spatializer.isEnabled() && spatializer.getOutput() > 0 && !headphones.binaural()) return;
             hint = 0;
-        } catch (RuntimeException error) { Log.w("ShengDolby", "Spatial route capability", error); }
+        } catch (RuntimeException error) {
+            endpoint = null;
+            requestKey = null;
+            hint = R.string.effect_picker_unavailable;
+            Log.w("ShengDolby", "Spatial route capability", error);
+        }
     }
 
     String currentHeadphoneKey() {
@@ -250,6 +266,10 @@ final class OppoSpatial {
     }
 
     private String sample() {
+        if (awaitingMemberSave()) {
+            previous = null;
+            return context.getString(R.string.spatial_no_frames);
+        }
         route();
         if (hint != 0 || selectedKey == null || !selectedKey.equals(requestKey)) {
             release();
@@ -268,7 +288,10 @@ final class OppoSpatial {
     private String sampleHeadphones() {
         enrollment.release(); // Reconcile a previous speaker enrollment, including after process restart.
         worker.removeCallbacks(cleanup);
-        if (!headphones.acquire(endpoint)) return context.getString(R.string.spatial_busy);
+        if (!headphones.acquire(endpoint)) {
+            previous = null;
+            return context.getString(awaitingMemberSave() ? R.string.spatial_no_frames : R.string.spatial_busy);
+        }
         int io = spatializer.isEnabled() ? spatializer.getOutput() : 0;
         if (io <= 0) {
             // Output assignment is asynchronous. Tearing down membership here restarts A2DP.

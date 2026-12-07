@@ -40,7 +40,7 @@ public final class SpatialHeadphonesTest {
         int state, writes;
         boolean owned, fail;
         Member(int state) { this.state = state; }
-        int state() { return state; }
+        int saved() { return state; }
         boolean enabled() { return state == SpatialHeadphones.ON; }
         void enable(boolean on) { state = on ? 1 : 0; writes++; }
         boolean remember(boolean value) { if (fail) return false; owned = value; return true; }
@@ -63,6 +63,34 @@ public final class SpatialHeadphonesTest {
         check(!ambiguous.acquire() && !ambiguous.release() && ambiguous.writes == 0);
         owned.fail = true;
         check(!owned.acquire() && !owned.enabled() && !owned.owned);
+    }
+
+    private static void delayedEnrollment() {
+        class Delayed extends Member {
+            boolean live;
+            Delayed() { super(SpatialHeadphones.OFF); }
+            boolean enabled() { return live; }
+            void enable(boolean on) { live = on; writes++; }
+        }
+        var ours = new Delayed();
+        check(!ours.acquire() && ours.owned && ours.live && ours.writes == 1);
+        for (int i = 0; i < 20; i++) {
+            check(ours.awaitingEnabledSave());
+            check(!ours.acquire() && ours.owned && ours.writes == 1);
+        }
+        ours.state = SpatialHeadphones.ON;
+        check(!ours.awaitingEnabledSave() && ours.acquire() && ours.owned && ours.writes == 1);
+        check(!ours.release() && !ours.live && ours.owned && ours.writes == 2);
+        ours.state = SpatialHeadphones.OFF;
+        check(ours.release() && !ours.owned && ours.writes == 2);
+
+        var other = new Delayed();
+        other.live = true;
+        check(other.awaitingEnabledSave() && !other.acquire() && !other.owned && other.writes == 0);
+        other.state = SpatialHeadphones.ON;
+        check(!other.awaitingEnabledSave() && other.acquire() && !other.owned && other.writes == 0);
+        other.state = SpatialHeadphones.UNKNOWN;
+        check(!other.awaitingEnabledSave() && !other.acquire() && !other.owned && other.writes == 0);
     }
 
     private static OppoSpatialStatus sample(int io, long instance, int device, long frames, int flags) {
@@ -122,5 +150,5 @@ public final class SpatialHeadphonesTest {
         }
     }
 
-    public static void main(String[] args) { routes(); memberships(); revoke(); replay(); }
+    public static void main(String[] args) { routes(); memberships(); delayedEnrollment(); revoke(); replay(); }
 }

@@ -45,16 +45,16 @@ final class SpatialHeadphoneControl implements SpatialHeadphones.RenderControl {
         return SpatialHeadphones.confirmed(d.getType(), d.getInternalType(), category, headphoneClass);
     }
 
-    private int membership(AudioDeviceAttributes d) {
-        String inventory = Settings.Secure.getString(context.getContentResolver(), Settings.Secure.AUDIO_DEVICE_INVENTORY);
-        int saved = SpatialHeadphones.membership(inventory, d.getType(), d.getInternalType(), d.getAddress());
-        boolean enabled = spatial.getCompatibleAudioDevices().stream().anyMatch(d::equalTypeAddress);
-        return (enabled ? SpatialHeadphones.ON : SpatialHeadphones.OFF) == saved ? saved : SpatialHeadphones.UNKNOWN;
+    boolean awaitingEnabledSave(AudioDeviceAttributes d) {
+        return member(d).awaitingEnabledSave();
     }
 
     private SpatialHeadphones.Member member(AudioDeviceAttributes d) {
         return new SpatialHeadphones.Member() {
-            int state() { return membership(d); }
+            int saved() {
+                String inventory = Settings.Secure.getString(context.getContentResolver(), Settings.Secure.AUDIO_DEVICE_INVENTORY);
+                return SpatialHeadphones.membership(inventory, d.getType(), d.getInternalType(), d.getAddress());
+            }
             boolean enabled() { return spatial.getCompatibleAudioDevices().stream().anyMatch(d::equalTypeAddress); }
             void enable(boolean on) {
                 if (on) spatial.addCompatibleAudioDevice(d);
@@ -71,7 +71,7 @@ final class SpatialHeadphoneControl implements SpatialHeadphones.RenderControl {
 
     boolean isUnownedEnabledMember(AudioDeviceAttributes d) {
         return !prefs.contains(MEMBER_TYPE) && !prefs.contains(MEMBER_ADDR)
-                && membership(d) == SpatialHeadphones.ON;
+                && member(d).state() == SpatialHeadphones.ON;
     }
 
     boolean ownsMember(AudioDeviceAttributes d) {
