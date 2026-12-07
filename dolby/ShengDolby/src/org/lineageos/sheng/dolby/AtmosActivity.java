@@ -552,6 +552,7 @@ public final class AtmosActivity extends Activity {
                 systemTone.bind(currentTone(), checkedEffect == MiSoundAudition.DOLBY);
             }
             listenStatus.setVisibility(selected == MiSoundAudition.UNKNOWN || selected == MiSoundAudition.HISTEN
+                    || ((selected == MiSoundAudition.HARMAN || selected == MiSoundAudition.OFF) && controller.harmanStatus() != 0)
                     || controller.getState().cure != null || controller.getState().failed ? View.VISIBLE : View.GONE);
             if (!message.contentEquals(listenStatus.getText())) listenStatus.setText(message);
         });

@@ -28,4 +28,7 @@
     <string name="cure_waiting">Cure settings verified · Waiting for media playback</string>
     <string name="cure_playing">Cure settings verified · Media is playing on these headphones</string>
     <string name="cure_unknown_playback">Cure settings verified · Media output unconfirmed</string>
+    <string name="harman_picker_bluetooth">%1$s · Use the tablet speaker or Bluetooth headphones using AAC or SBC</string>
+    <string name="harman_headphones_enabled">Harman Kardon active on Bluetooth headphones</string>
+    <string name="harman_suspended">Harman Kardon paused until a supported output is available</string>
 </resources>

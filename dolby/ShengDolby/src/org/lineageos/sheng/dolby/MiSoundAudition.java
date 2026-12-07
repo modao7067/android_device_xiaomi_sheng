@@ -67,6 +67,7 @@ final class MiSoundAudition {
             return;
         }
         int message = state.failed ? R.string.apply_failed
+                : (selected == HARMAN || selected == OFF) && controller.harmanStatus() != 0 ? controller.harmanStatus()
                 : selected == XIAOMI ? R.string.mi_global_enabled : selected == HISTEN ? histenMessage(state.histen)
                 : selected == VIPER && state.cure != null ? state.cureMessage
                 : (selected == HARMAN || selected == DOLBY || selected == OREALITY || selected == VIPER || selected == BOSE) ? R.string.enabled

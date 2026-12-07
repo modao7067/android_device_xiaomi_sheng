@@ -115,9 +115,12 @@ public final class AtmosApplication extends ContextWrapper {
   private BoseSpatialExit boseExit;
   private int desiredBoseProgram;
   private volatile int verifiedBoseProgram;
-  private final HarmanSpeaker harman;
+  private final HarmanMusic harman;
+  private final HarmanCodec harmanCodec;
   private volatile int harmanHint = R.string.effect_picker_unavailable;
   int harmanRouteHint() { return harmanHint; }
+  private volatile int harmanStatus;
+  int harmanStatus() { return harmanStatus; }
   private volatile int boseRouteHint = R.string.effect_picker_unavailable;
   private int desiredProfile;
   private boolean restored;
@@ -130,7 +133,7 @@ public final class AtmosApplication extends ContextWrapper {
   private boolean headphonesRegistered, speakerRegistered, histenRegistered, hvsRegistered, hvsDeviceRegistered, viperRegistered;
   private boolean cureRegistered, miRegistered;
   private ViperCure.Endpoint cureEndpoint;
-  private android.media.AudioDeviceAttributes hvsEndpoint;
+  private android.media.AudioDeviceAttributes a2dpHeadphones;
   private volatile int oRealityRouteHint = R.string.effect_picker_unavailable;
   private volatile int histenRouteHint = R.string.effect_picker_unavailable;
   private volatile int viperRouteHint = R.string.effect_picker_unavailable;
@@ -155,6 +158,9 @@ public final class AtmosApplication extends ContextWrapper {
   }
 
   private void onAudioServerDeath() {
+    worker.removeCallbacks(restoreHarmanPlayback);
+    harmanCodec.monitor(false);
+    harman.forgetGraph();
     spatial.stop();
     if (boseExit != null) {
       boseExit = null;
@@ -190,7 +196,6 @@ public final class AtmosApplication extends ContextWrapper {
   public AtmosApplication(Context context) {
     super(context);
     preferences = createDeviceProtectedStorageContext().getSharedPreferences("atmos", MODE_PRIVATE);
-    harman = new HarmanSpeaker(preferences, this::speakerRouted);
     bose = new BoseClassic(preferences);
     boseHeadphones = new BoseHeadphones(preferences);
     desiredBoseProgram = preferences.getInt("bose.program", 0);
@@ -204,9 +209,11 @@ public final class AtmosApplication extends ContextWrapper {
     HandlerThread thread = new HandlerThread("ShengAtmos");
     thread.start();
     worker = new Handler(thread.getLooper());
+    harman = new HarmanMusic(preferences, this::harmanRoute);
+    harmanCodec = new HarmanCodec(this, worker, this::onHarmanCodecChanged);
     boseOffers = new BoseOfferRefresh(worker::post, this::refreshBoseOffer);
     spatial = new OppoSpatial(this, worker, MEDIA, preferences, boseOffers);
-    routedEffect = new RoutedEffect(this::availableImplementation, () -> hvsEndpoint, () -> cureEndpoint,
+    routedEffect = new RoutedEffect(this::availableImplementation, () -> a2dpHeadphones, () -> cureEndpoint,
         key -> {
           int strength = preferences.getInt(key, ViperCure.DEFAULT);
           return ViperCure.valid(strength) ? strength : ViperCure.DEFAULT;
@@ -281,7 +288,11 @@ public final class AtmosApplication extends ContextWrapper {
               }
               if (isRouted(desiredEffect) || desiredEffect == EFFECT_BOSE || desiredEffect == EFFECT_HARMAN
                   || harman.pending()) applyEffect();
-              else availableImplementation(desiredEffect);
+              else {
+                int previous = harmanHint;
+                availableImplementation(desiredEffect);
+                if (previous != harmanHint) publishState();
+              }
               refreshDolbyTone();
             });
         monitoringRoute = true;
@@ -385,7 +396,7 @@ public final class AtmosApplication extends ContextWrapper {
 
   private int mediaOutputType() {
     cureEndpoint = null;
-    hvsEndpoint = null;
+    a2dpHeadphones = null;
     if (!monitoringRoute) return AudioDeviceInfo.TYPE_UNKNOWN;
     try {
       var audio = getSystemService(AudioManager.class);
@@ -404,7 +415,7 @@ public final class AtmosApplication extends ContextWrapper {
         int filtered = OReality.mediaEndpointType(device.getType(), device.getInternalType(), category,
             OReality.isBluetoothHeadphoneClass(deviceClass));
         if (filtered == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && BluetoothAdapter.checkBluetoothAddress(device.getAddress()))
-          hvsEndpoint = device;
+          a2dpHeadphones = device;
         if (cureRegistered && ViperCure.supported(device.getInternalType(), device.getAddress())) {
           try {
             if (device.getInternalType() == android.media.AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP
@@ -422,6 +433,39 @@ public final class AtmosApplication extends ContextWrapper {
     return AudioDeviceInfo.TYPE_UNKNOWN;
   }
 
+  private String harmanRoute() { return harmanRoute(mediaOutputType()); }
+
+  private String harmanRoute(int output) {
+    if (!miRegistered) return null;
+    if (output == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) return harman.installed(false) ? "speaker" : null;
+    if (output != AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || a2dpHeadphones == null || !harman.installed(true))
+      return null;
+    String address = a2dpHeadphones.getAddress();
+    String codec = harmanCodec.musicCodec(address);
+    // Renegotiation may reopen the playback graph at the same address.
+    return codec == null ? null : address + "/" + codec;
+  }
+
+  private int harmanOffer(int output, String route) {
+    if (route != null) return 0;
+    if (!miRegistered || output == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) return R.string.effect_picker_unavailable;
+    if (harman.installed(true)) return R.string.harman_picker_bluetooth;
+    return harman.installed(false) ? R.string.effect_picker_speaker_only : R.string.effect_picker_unavailable;
+  }
+
+  private void onHarmanCodecChanged() {
+    int output = mediaOutputType();
+    String route = harmanRoute(output);
+    int previous = harmanHint;
+    harmanHint = harmanOffer(output, route);
+    if (desiredEffect == EFFECT_HARMAN && (route == null ? harman.pending() || state.selectedEffect == EFFECT_HARMAN
+        : !state.ready || state.selectedEffect != EFFECT_HARMAN || !harman.ownsRoute(route))) {
+      applyEffect();
+    } else if (previous != harmanHint) {
+      publishState();
+    }
+  }
+
   private static int bluetoothClass(String address) {
     BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
     BluetoothClass value = adapter == null ? null : adapter.getRemoteDevice(address).getBluetoothClass();
@@ -432,8 +476,8 @@ public final class AtmosApplication extends ContextWrapper {
     spatial.route(); // Also update the earphone shortcut while a different effect is selected.
     int output = mediaOutputType();
     UUID oppo = OReality.forOutput(output);
-    boolean generic = hvsEndpoint != null && hvsEndpoint.getInternalType() == android.media.AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP;
-    UUID histen = HvsHeadphones.target(output, hvsEndpoint != null, histenRegistered,
+    boolean generic = a2dpHeadphones != null && a2dpHeadphones.getInternalType() == android.media.AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP;
+    UUID histen = HvsHeadphones.target(output, a2dpHeadphones != null, histenRegistered,
         generic ? hvsDeviceRegistered : hvsRegistered);
     if (generic && histen != null) histen = HvsDevice.UUID_HP;
     boolean oppoAvailable = (OReality.SPEAKER.equals(oppo) && speakerRegistered)
@@ -443,7 +487,9 @@ public final class AtmosApplication extends ContextWrapper {
     histenRouteHint = histen != null ? 0 : output == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
         || output == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || !(histenRegistered || hvsRegistered || hvsDeviceRegistered)
         ? R.string.effect_picker_unavailable : R.string.effect_picker_speaker;
-    harmanHint = speakerOnlyHint(miRegistered && harman.installed(), output);
+    boolean a2dp = output == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && a2dpHeadphones != null;
+    harmanCodec.monitor(miRegistered && a2dp && harman.installed(true));
+    harmanHint = harmanOffer(output, harmanRoute(output));
     updateBoseOffer(output);
     UUID viper = ViperCure.target(output, viperRegistered, cureRegistered, cureEndpoint);
     viperRouteHint = viper != null ? 0 : cureRegistered && output != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
@@ -876,6 +922,8 @@ public final class AtmosApplication extends ContextWrapper {
       if (workerGeneration != requestGeneration) return;
       // Keep the user's routed effect selection across a transient empty or unsupported route.
       boolean suspended = mode == EFFECT_OFF && (isRouted(desiredEffect) || desiredEffect == EFFECT_BOSE || desiredEffect == EFFECT_HARMAN);
+      harmanStatus = mode == EFFECT_HARMAN && !harman.ownsRoute("speaker") ? R.string.harman_headphones_enabled
+          : suspended && desiredEffect == EFFECT_HARMAN ? R.string.harman_suspended : 0;
       if (mode == EFFECT_BOSE && (desiredBoseProgram != verifiedBoseProgram || desiredBosePort != verifiedBosePort)) {
         if (!preferences.edit().putInt(boseProgramKey(desiredBosePort), desiredBoseProgram).commit())
           throw new IllegalStateException("Unable to save verified Bose program");
@@ -1035,7 +1083,7 @@ public final class AtmosApplication extends ContextWrapper {
 
   private void restoreHarmanPlaybackOnWorker() {
     if (!state.ready || state.selectedEffect != EFFECT_HARMAN || desiredEffect != EFFECT_HARMAN
-        || workerGeneration != requestGeneration || !speakerRouted()) return;
+        || workerGeneration != requestGeneration || harmanRoute() == null) return;
     try {
       harman.select(miSound, true);
     } catch (RuntimeException error) {
@@ -1159,13 +1207,24 @@ public final class AtmosApplication extends ContextWrapper {
     boseHeadphones.releaseExcept(effect, port);
     if (port != 0) bose.restore(effect);
     if (!isRouted(selection)) routedEffect.stop();
-    if (selection != EFFECT_HARMAN && miSound != null) harman.restore(miSound);
+    if (selection != EFFECT_HARMAN && miSound != null && harman.pending()) {
+      try {
+        harman.restore(miSound);
+      } catch (RuntimeException failure) {
+        // Keep the saved baseline for a retry, but do not leave scene 7 enabled on route loss.
+        setMiSoundEnabled(false);
+        throw failure;
+      }
+    }
     if (usesMiSound(selection)) {
       setDolbyEnabled(false);
-      boolean resumeHarman = selection == EFFECT_HARMAN && (!miSound.getEnabled()
-          || !state.ready || state.selectedEffect != EFFECT_HARMAN);
+      boolean resumeHarman = selection == EFFECT_HARMAN && !miSound.getEnabled();
       setMiSoundEnabled(true);
-      if (selection == EFFECT_HARMAN) harman.select(miSound, resumeHarman);
+      if (selection == EFFECT_HARMAN) {
+        boolean playbackRestart = worker.hasCallbacks(restoreHarmanPlayback);
+        worker.removeCallbacks(restoreHarmanPlayback);
+        harman.select(miSound, resumeHarman || playbackRestart);
+      }
     } else {
       // Disable MiSound before changing DAP so both engines never overlap.
       setMiSoundEnabled(false);

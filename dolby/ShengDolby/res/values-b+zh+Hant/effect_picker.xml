@@ -24,4 +24,7 @@
     <string name="cure_waiting">Cure 參數已確認 · 等待媒體播放</string>
     <string name="cure_playing">Cure 參數已確認 · 媒體正在此耳機播放</string>
     <string name="cure_unknown_playback">Cure 參數已確認 · 尚未確認媒體播放端點</string>
+    <string name="harman_picker_bluetooth">%1$s · 請使用平板揚聲器，或連接目前使用 AAC 或 SBC 編碼的藍牙耳機</string>
+    <string name="harman_headphones_enabled">藍牙耳機已啟用哈曼卡頓音效</string>
+    <string name="harman_suspended">哈曼卡頓已暫停，切換至支援的輸出後將恢復</string>
 </resources>

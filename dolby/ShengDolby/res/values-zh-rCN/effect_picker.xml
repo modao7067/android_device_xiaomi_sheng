@@ -24,4 +24,7 @@
     <string name="cure_waiting">Cure 参数已确认 · 等待媒体播放</string>
     <string name="cure_playing">Cure 参数已确认 · 媒体正在此耳机播放</string>
     <string name="cure_unknown_playback">Cure 参数已确认 · 尚未确认媒体播放端点</string>
+    <string name="harman_picker_bluetooth">%1$s · 请使用平板扬声器，或连接当前使用 AAC 或 SBC 编码的蓝牙耳机</string>
+    <string name="harman_headphones_enabled">蓝牙耳机已启用哈曼卡顿音效</string>
+    <string name="harman_suspended">哈曼卡顿已暂停，切换到支持的输出后将恢复</string>
 </resources>
