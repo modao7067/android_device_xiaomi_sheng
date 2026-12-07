@@ -13,7 +13,8 @@ PRODUCT_PACKAGES += sheng-bose-import
 
 PRODUCT_PACKAGES += \
     sheng_harman_speaker_forte \
-    sheng_harman_speaker_bank
+    sheng_harman_speaker_bank \
+    sheng_harman_headphone_bank
 
 # DMS reads its speaker tuning from ODM on sheng.
 PRODUCT_COPY_FILES += \
