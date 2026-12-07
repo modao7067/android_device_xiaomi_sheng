@@ -1,0 +1,34 @@
+{
+  "device": "sheng",
+  "product": "custom_sheng-cp2a-userdebug",
+  "device_base": "d04479ab57a82ca336095a68cb58524cca525cbc",
+  "device_audio_reference": "2470328dce1b433aca37566d0ff5c92681202da5",
+  "vendor_reference": "036adb0b616cc65acd770504035fd0b13019de6a",
+  "r2_target_files_sha256": "fd317a228441a44abc0bb434c4ffc01a5694717cd552859d73a1e9494c788826",
+  "r2_ota_sha256": "2d820879877b438963a2c3e180e3530766cef60d2b1e223925a9aed5012caba2",
+  "avb_digest": "ea6fbe92e2733ed7d0d0327dcd36537fc261b737521abdb04a809469403eb086",
+  "partition_sha256": {
+    "product": "fb27ce960a430dee56515cff45aa512b0c04d7f34502822fcc8cb7a9153ad040",
+    "vendor": "e69582977699461f2e93d0c704917cb0f9e19c78a2b74bafa16f08ef5ea27873",
+    "odm": "072feec63b480e50196d098f8572e9fc9449e8d0e77e98ab8c465334496e7459",
+    "system_ext": "08dbb7de718cfaf31a7faf43331f045d83bc7fe829d5805b8e43cc764c8b38ad"
+  },
+  "app": {
+    "commit": "7e5e33d0c2f2927a6566e0fdabdf22f95fa74404",
+    "version": "3.0.13",
+    "versionCode": 62,
+    "codecs": [
+      "AAC",
+      "SBC"
+    ],
+    "apk_sha256": "a0fa17eb879e9622bd1bfbb7bc874c290bf18e3fd836118eeda0ab1345370660",
+    "product_privapp_xml_sha256": "bbdf1c8ea021ed05157be605557d733cf67a6578f96e48caa8387389e1822926",
+    "tests": "14 Java test mains and 2 host regression suites passed",
+    "verification": "APK build snapshot matches commit. Alignment and platform v1/v2/v3 signature verified."
+  },
+  "source_policy_sha256": "4c231f9a7d1477a74c2b4973718fc7c52a801e96bdd2f1933b9c6d8b2bc62111",
+  "stereo_properties": {
+    "ro.audio.stereo_spatialization_transaural_enabled": "false",
+    "ro.audio.stereo_spatialization_binaural_enabled": "true"
+  }
+}
