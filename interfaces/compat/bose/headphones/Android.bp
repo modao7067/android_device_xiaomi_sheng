@@ -7,7 +7,11 @@ cc_binary {
     srcs: ["import_programs.c"],
     init_rc: ["sheng-bose-import.rc"],
     shared_libs: ["libdl", "liblog", "libsqlite"],
-    required: ["sheng-bose-programs"],
+    required: [
+        "libdlbdsservice",
+        "libsheng_audio_vndk33",
+        "sheng-bose-programs",
+    ],
 }
 
 prebuilt_etc {

@@ -18,11 +18,12 @@ static int initialize_stock(void) {
     pid_t child = fork();
     if (child < 0) return -1;
     if (child == 0) {
-        // Installed in hw/ by the sheng compatibility module. Resolve it in the
-        // vendor namespace before loading the DMS importer by soname.
-        if (!dlopen("/vendor/lib64/hw/libshgdolby_foundation.so", RTLD_NOW)) _exit(1);
+        // The vendor linker resolves the service's DT_NEEDED audio runtime.
         void *lib = dlopen("libdlbdsservice.so", RTLD_NOW);
-        if (!lib) _exit(1);
+        if (!lib) {
+            __android_log_print(ANDROID_LOG_ERROR, "ShengBose", "Load DMS importer: %s", dlerror());
+            _exit(1);
+        }
         void *(*instance)(void) = dlsym(lib, "_ZN7android9SingletonIN5dolby16DsContextManagerEE11getInstanceEv");
         int (*init)(void *) = dlsym(lib, "_ZN5dolby16DsContextManager4initEv");
         _exit(instance && init && init(instance()) == 0 ? 0 : 1);
