@@ -84,9 +84,9 @@ def image(tmp,fw,globals_,runtime,code,data):
     return sp.check_output(['qemu-hexagon','./probe'],cwd=tmp,timeout=90)
 
 
-def run(tmp, rate, blobs, jobs, *, recovery=None):
+def run(tmp, rate, blobs, jobs, *, recovery=None, odm_fallback=False, resources=None):
     fw,g,rt,stock,thyme = blobs
-    files = fixtures(stock,thyme)
+    files = fixtures(stock,thyme) if resources is None else resources
     asm = ['.global _start','_start:','r29 = add(r29,#-16)','r28 = ##results']
     emit = lambda *x: asm.extend(x)
     def call(va): emit(f'r7 = ##{va:#x}','callr r7')
@@ -101,6 +101,9 @@ def run(tmp, rate, blobs, jobs, *, recovery=None):
             'outptr: .word out,out+8192,out+16384,out+24576','out: .space 32768']
     data += ['filename: .asciz "../../../../data/vendor/audio/misound_res_spk.bin"',
              '.balign 8','backing: .word 0','position: .word 0','read_count: .word 0']
+    if odm_fallback:
+        data.append('odm_filename: .asciz "../../../odm/etc/audio/misound_res_spk.bin"')
+        data.append('.balign 8')
     for name,b in files.items():
         (tmp/name).write_bytes(b)
         data.extend([f'file_{name}: .word {len(b)}',f'.incbin "{name}"','.balign 8'])
@@ -203,7 +206,14 @@ def run(tmp, rate, blobs, jobs, *, recovery=None):
          'zalloc:','allocframe(#8)','r0 = mpyi(r0,r1)','memw(r29+#0) = r0','call bump','r2 = memw(r29+#0)','memw(r29+#4) = r0','r1 = #0','r7 = ##0xb003f660','callr r7','r0 = memw(r29+#4)','dealloc_return','bump:','r7 = ##heap_ptr','r6 = memw(r7+#0)','r0 = add(r0,#15)','r0 = and(r0,#-16)','r0 = add(r0,r6)',
          'r8 = ##heap_end','p0 = cmp.gtu(r0,r8)','if (p0) jump overflow','memw(r7+#0) = r0','r0 = r6','jumpr r31',
          'overflow:','r0 = #111','r6 = #93','trap0(#1)')
-    emit('event:', 'r0 = #0','jumpr r31','file_open:', 'allocframe(#8)', 'r1 = ##filename','r7 = ##0xb0059f60','callr r7',
+    emit('event:', 'r0 = #0','jumpr r31','file_open:', 'allocframe(#8)')
+    if odm_fallback:
+        emit('memw(r29+#0) = r0', 'r1 = ##filename', 'r7 = ##0xb0059f60', 'callr r7',
+             'p0 = cmp.eq(r0,#0)', 'if (!p0) jump open_odm', 'r0 = #0', 'dealloc_return',
+             'open_odm:', 'r0 = memw(r29+#0)', 'r1 = ##odm_filename')
+    else:
+        emit('r1 = ##filename')
+    emit('r7 = ##0xb0059f60','callr r7',
          'p0 = cmp.eq(r0,#0)','if (!p0) jump overflow','r0 = ##backing','r0 = memw(r0+#0)','dealloc_return',
          'file_seek:', 'p0 = cmp.eq(r1,#0)','if (!p0) jump overflow','r3 = ##position','p0 = cmp.eq(r2,#2)',
          'r4 = memw(r0+#0)','r4 = mux(p0,r4,#0)','memw(r3+#0) = r4','r0 = #0','jumpr r31',
