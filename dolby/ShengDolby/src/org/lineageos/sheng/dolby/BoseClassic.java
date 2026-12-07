@@ -30,15 +30,6 @@ final class BoseClassic {
             android.os.SystemClock.sleep(20);
         }
     }
-    private static void select(AudioEffect e, int profile) {
-        if (StockDms.getProfile(e) != profile) StockDms.setProfile(e, profile);
-        long deadline = android.os.SystemClock.uptimeMillis() + 600;
-        while (StockDms.getProfile(e) != profile) {
-            if (android.os.SystemClock.uptimeMillis() >= deadline)
-                throw new IllegalStateException("DAP profile readback mismatch");
-            android.os.SystemClock.sleep(20);
-        }
-    }
     private int[] journal() {
         String raw = prefs.getString(JOURNAL, null);
         if (raw == null) return null;
@@ -55,7 +46,7 @@ final class BoseClassic {
         if (j == null) return;
         // Opcode 2 addresses the stored profile and speaker, independent of the current output.
         write(e, j[1], Arrays.copyOfRange(j, 2, 5));
-        select(e, j[0]);
+        StockDms.setProfile(e, j[0]);
         if (!prefs.edit().remove(JOURNAL).commit()) throw new IllegalStateException("Could not clear speaker profile journal");
     }
     void apply(AudioEffect e, int program) {
@@ -71,7 +62,7 @@ final class BoseClassic {
             String raw = original+":"+profile+":"+a[0]+":"+a[1]+":"+a[2];
             if (!prefs.edit().putString(JOURNAL, raw).commit()) throw new IllegalStateException("Could not save speaker baseline");
         }
-        select(e, profile);
+        StockDms.setProfile(e, profile);
         write(e, profile, VALUES[program]);
     }
     boolean matches(AudioEffect e, int program) {

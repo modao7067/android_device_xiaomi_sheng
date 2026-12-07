@@ -38,8 +38,24 @@ final class StockDms {
         // parameter/reset commands use actual database IDs. Check the native
         // result rather than reading a vendor property from the app domain.
         // Retry only this verified remapping; other failures remain visible.
+        if (getProfile(effect) == profile) return;
         send(effect, 10, profile);
-        if (profile > 3 && getProfile(effect) == profile - 4) send(effect, 10, profile + 4);
+        int actual = awaitProfile(effect, profile);
+        if (actual != profile && profile > 3 && actual == profile - 4) {
+            send(effect, 10, profile + 4);
+            actual = awaitProfile(effect, profile);
+        }
+        if (actual != profile) throw new IllegalStateException(
+                "DAP profile readback mismatch: requested=" + profile + " actual=" + actual);
+    }
+    private static int awaitProfile(AudioEffect effect, int expected) {
+        long deadline = android.os.SystemClock.uptimeMillis() + 600;
+        int actual = getProfile(effect);
+        while (actual != expected && android.os.SystemClock.uptimeMillis() < deadline) {
+            android.os.SystemClock.sleep(20);
+            actual = getProfile(effect);
+        }
+        return actual;
     }
     // Only BoseHeadphones resolves the surround-dependent wire ID and checks the native result.
     static void requestBoseProfile(AudioEffect effect, int wireId) {

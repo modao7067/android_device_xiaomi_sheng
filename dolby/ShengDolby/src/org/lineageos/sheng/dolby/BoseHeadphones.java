@@ -96,9 +96,7 @@ final class BoseHeadphones {
         if (StockDms.getProfile(e) == id) return;
         if (id <= 8) {
             StockDms.setProfile(e, id);
-            // The vendor handler consumes commands asynchronously. Check after it settles.
-            if (!awaitProfile(e, id) && id > 3 && StockDms.getProfile(e) == id - 4)
-                StockDms.requestBoseProfile(e, id + 4);
+            return;
         } else {
             // Surround off maps 13/14 to 9/10. With surround on 13/14 are out of range
             // and ignored, then the canonical 9/10 are accepted. Never visit Music.
