@@ -27,8 +27,8 @@ import android.widget.Toolbar;
 
 public final class AtmosActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private static final int[] modes = {0, 1, 2, 8, 3};
-    private final int[] modeLabels = {R.string.dynamic, R.string.movie, R.string.music, R.string.voice, R.string.custom};
+    private static final int[] modes = {0, 1, 2, 8};
+    private final int[] modeLabels = {R.string.dynamic, R.string.movie, R.string.music, R.string.voice};
     private AtmosApplication controller;
     private MonetSwitch dialog;
     private static final int[] EFFECT_TITLES = {R.string.effect_off, R.string.effect_xiaomi,

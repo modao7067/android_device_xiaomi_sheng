@@ -754,7 +754,7 @@ public final class AtmosApplication extends ContextWrapper {
   }
 
   public void setProfile(int profile) {
-    if (profile != 0 && profile != 1 && profile != 2 && profile != 3 && profile != 8) return;
+    if (profile != 0 && profile != 1 && profile != 2 && profile != 8) return;
     worker.post(
         () -> {
           if (!state.active || workerGeneration != requestGeneration) return;
@@ -1265,6 +1265,11 @@ public final class AtmosApplication extends ContextWrapper {
     applyMode(mode);
     if (mode == EFFECT_DOLBY && !restored) {
       if (desiredProfile < 0) desiredProfile = StockDms.getProfile(effect);
+      // Old builds exposed database profile 3 as an inert Custom row.
+      if (desiredProfile == 3) {
+        desiredProfile = 0;
+        preferences.edit().putInt("profile", desiredProfile).apply();
+      }
       if (StockDms.getProfile(effect) != desiredProfile)
         StockDms.setProfile(effect, desiredProfile);
       restoreParameters(desiredProfile);
