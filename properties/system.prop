@@ -38,6 +38,3 @@ ro.hwui.texture_cache_size=72
 media.settings.xml?=/odm/etc/media_profiles_kalama.xml
 
 # RIL
-
-# Use the standard authenticated ADB TCP listener when adbd starts.
-persist.adb.tcp.port=5555
