@@ -1,0 +1,256 @@
+diff --git a/framework/java/android/bluetooth/BluetoothCodecConfig.java b/framework/java/android/bluetooth/BluetoothCodecConfig.java
+index 9b39da7..e7b72b5 100644
+--- a/framework/java/android/bluetooth/BluetoothCodecConfig.java
++++ b/framework/java/android/bluetooth/BluetoothCodecConfig.java
+@@ -124,7 +124,7 @@ public final class BluetoothCodecConfig implements Parcelable {
+     @Deprecated public static final int SOURCE_CODEC_TYPE_INVALID = 1000 * 1000;
+ 
+     /** Represents the count of valid source codec types. */
+-    static final int SOURCE_CODEC_TYPE_MAX = 7;
++    static final int SOURCE_CODEC_TYPE_MAX = 8;
+ 
+     @Hide
+     @IntDef(
+@@ -520,6 +520,7 @@ public final class BluetoothCodecConfig implements Parcelable {
+             case SOURCE_CODEC_TYPE_APTX_HD -> "aptX HD";
+             case SOURCE_CODEC_TYPE_LDAC -> "LDAC";
+             case SOURCE_CODEC_TYPE_OPUS -> "Opus";
++            case SOURCE_CODEC_TYPE_OPUS + 1 -> "LHDCv5";
+             case SOURCE_CODEC_TYPE_INVALID -> "INVALID CODEC";
+             default -> "UNKNOWN CODEC(" + codecType + ")";
+         };
+diff --git a/framework/java/android/bluetooth/BluetoothCodecType.java b/framework/java/android/bluetooth/BluetoothCodecType.java
+index dd63131..3f659ca 100644
+--- a/framework/java/android/bluetooth/BluetoothCodecType.java
++++ b/framework/java/android/bluetooth/BluetoothCodecType.java
+@@ -230,6 +230,7 @@ public final class BluetoothCodecType implements Parcelable {
+                         }
+                     }
+                     case BluetoothCodecConfig.SOURCE_CODEC_TYPE_OPUS -> CODEC_ID_OPUS;
++                    case (BluetoothCodecConfig.SOURCE_CODEC_TYPE_OPUS + 1) -> CODEC_ID_LHDCV5;
+                     case BluetoothCodecConfig.SOURCE_CODEC_TYPE_LC3,
+                             BluetoothCodecConfig.SOURCE_CODEC_TYPE_INVALID ->
+                             -1;
+@@ -283,7 +284,7 @@ public final class BluetoothCodecType implements Parcelable {
+         }
+         if (codecId == CODEC_ID_LHDCV5) {
+             return new BluetoothCodecType(
+-                    BluetoothCodecConfig.SOURCE_CODEC_TYPE_INVALID, CODEC_ID_LHDCV5, "LHDCV5");
++                    (BluetoothCodecConfig.SOURCE_CODEC_TYPE_OPUS + 1), CODEC_ID_LHDCV5, "LHDCV5");
+         }
+         return null;
+     }
+diff --git a/system/audio_hal_interface/Android.bp b/system/audio_hal_interface/Android.bp
+index 7a21ccc..3801ae7 100644
+--- a/system/audio_hal_interface/Android.bp
++++ b/system/audio_hal_interface/Android.bp
+@@ -37,6 +37,7 @@ cc_library_static {
+     ],
+     target: {
+         android: {
++            local_include_dirs: ["sheng/include"],
+             shared_libs: [
+                 "libbinder_ndk",
+                 "libfmq",
+@@ -50,6 +51,7 @@ cc_library_static {
+                 "aidl/a2dp/bluetooth_audio_port_impl.cc",
+                 "aidl/a2dp/client_interface_aidl.cc",
+                 "aidl/a2dp/codec_status_aidl.cc",
++                "sheng/src/vendor/qti/hardware/bluetooth/audio/*.cpp",
+                 "aidl/bluetooth_audio_port_impl.cc",
+                 "aidl/client_interface_aidl.cc",
+                 "aidl/hearing_aid_software_encoding_aidl.cc",
+diff --git a/system/audio_hal_interface/aidl/a2dp/codec_status_aidl.cc b/system/audio_hal_interface/aidl/a2dp/codec_status_aidl.cc
+index d57a886..bbb2138 100644
+--- a/system/audio_hal_interface/aidl/a2dp/codec_status_aidl.cc
++++ b/system/audio_hal_interface/aidl/a2dp/codec_status_aidl.cc
+@@ -17,6 +17,7 @@
+ #define LOG_TAG "bluetooth-a2dp-aidl"
+ 
+ #include "codec_status_aidl.h"
++#include "audio_hal_interface/sheng/offload.h"
+ 
+ #include <bluetooth/log.h>
+ 
+@@ -540,6 +541,9 @@ bool UpdateOffloadingCapabilities(
+   std::unordered_set<CodecType> codec_type_set;
+   for (auto preference : framework_preference) {
+     switch (preference.codec_type) {
++      case BTAV_A2DP_CODEC_INDEX_SOURCE_LHDCV5:
++        codec_type_set.insert(CodecType::VENDOR);
++        break;
+       case BTAV_A2DP_CODEC_INDEX_SOURCE_SBC:
+         codec_type_set.insert(CodecType::SBC);
+         break;
+@@ -587,7 +591,10 @@ bool UpdateOffloadingCapabilities(
+ 
+   offloading_preference.clear();
+   for (auto capability : audio_hal_capabilities) {
+-    auto codec_type = capability.get<AudioCapabilities::a2dpCapabilities>().codecType;
++    if (capability.getTag() != AudioCapabilities::a2dpCapabilities) continue;
++    const auto& cap = capability.get<AudioCapabilities::a2dpCapabilities>();
++    auto codec_type = cap.codecType;
++    if (codec_type == CodecType::VENDOR && !sheng::lhdc::capabilities(cap)) continue;
+     if (codec_type_set.find(codec_type) != codec_type_set.end()) {
+       log::info("enabled offloading capability={}", capability.toString());
+       offloading_preference.push_back(capability);
+@@ -625,6 +632,19 @@ bool getHalCodecConfiguration(const ahal_codec_configuration& config,
+   codec_configuration->peerMtu = config.peer_mtu;
+ 
+   switch (config.codec_config.codec_type) {
++    case BTAV_A2DP_CODEC_INDEX_SOURCE_LHDCV5: {
++      const auto& selected = config.codec_config;
++      auto s = sheng::lhdc::parse(config.codec_specific_information_elements,
++                                 sizeof(config.codec_specific_information_elements), selected.codec_specific_1);
++      if (!s || s->sample_rate != A2dpCodecToHalSampleRate(selected) ||
++          s->bits_per_sample != A2dpCodecToHalBitsPerSample(selected) ||
++          A2dpCodecToHalChannelMode(selected) != ChannelMode::STEREO) return false;
++      for (const auto& capability : offloading_preference) {
++        auto caps = sheng::lhdc::capabilities(capability.get<AudioCapabilities::a2dpCapabilities>());
++        if (caps && sheng::lhdc::configure(*s, *caps, *codec_configuration)) return true;
++      }
++      return false;
++    }
+     case BTAV_A2DP_CODEC_INDEX_SOURCE_SBC:
+     case BTAV_A2DP_CODEC_INDEX_SINK_SBC:
+       return A2dpSbcToHalConfig(config, codec_configuration) &&
+diff --git a/system/bta/av/bta_av_aact.cc b/system/bta/av/bta_av_aact.cc
+index c9d3c2e..dd31c49 100644
+--- a/system/bta/av/bta_av_aact.cc
++++ b/system/bta/av/bta_av_aact.cc
+@@ -26,6 +26,7 @@
+ 
+ #define LOG_TAG "bluetooth-a2dp"
+ 
++#include "audio_hal_interface/sheng/selection.h"
+ #include <android_bluetooth_sysprop.h>
+ #include <bluetooth/log.h>
+ #include <bluetooth/types/address.h>
+@@ -116,7 +117,8 @@ constexpr char kBtmLogTag[] = "A2DP";
+ #define BTA_AV_A2DP_OFFLOAD_XMIT_QUOTA 4
+ 
+ static void bta_av_accept_open_timer_cback(void* data);
+-static void bta_av_offload_codec_builder(tBTA_AV_SCB* p_scb, tBT_A2DP_OFFLOAD* p_a2dp_offload);
++static bool bta_av_offload_codec_builder(tBTA_AV_SCB* p_scb, tBT_A2DP_OFFLOAD* p_a2dp_offload,
++                                         sheng::lhdc::ControllerRecord& lhdc_record);
+ 
+ /* state machine states */
+ enum {
+@@ -3077,8 +3079,11 @@ static uint8_t bta_av_get_coex_buffer_count(void) {
+   return osi_property_get_int32("persist.bluetooth.a2dp_offload.coex_buf_count", 0);
+ }
+ 
+-static void bta_av_vendor_offload_start(tBTA_AV_SCB* p_scb, tBT_A2DP_OFFLOAD* offload_start) {
+-  uint8_t* param = reinterpret_cast<uint8_t*>(osi_malloc(sizeof(tBT_A2DP_OFFLOAD)));
++static void bta_av_vendor_offload_start(tBTA_AV_SCB* p_scb, tBT_A2DP_OFFLOAD* offload_start,
++                                        const sheng::lhdc::ControllerRecord& lhdc_record) {
++  const bool lhdc = offload_start->codec_type == sheng::lhdc::kControllerCodecType;
++  const size_t bytes = lhdc ? 25 + lhdc_record.size() : sizeof(tBT_A2DP_OFFLOAD);
++  uint8_t* param = reinterpret_cast<uint8_t*>(osi_malloc(bytes));
+   log::debug("");
+ 
+   uint8_t* p_param = param;
+@@ -3095,7 +3100,12 @@ static void bta_av_vendor_offload_start(tBTA_AV_SCB* p_scb, tBT_A2DP_OFFLOAD* of
+   UINT16_TO_STREAM(p_param, offload_start->acl_hdl);
+   UINT16_TO_STREAM(p_param, offload_start->l2c_rcid);
+   UINT16_TO_STREAM(p_param, offload_start->mtu);
+-  ARRAY_TO_STREAM(p_param, offload_start->codec_info, (int8_t)sizeof(offload_start->codec_info));
++  if (lhdc) {
++    std::copy(lhdc_record.begin(), lhdc_record.end(), p_param);
++    p_param += lhdc_record.size();
++  } else {
++    ARRAY_TO_STREAM(p_param, offload_start->codec_info, (int8_t)sizeof(offload_start->codec_info));
++  }
+   bta_av_cb.offload_start_pending_hndl = p_scb->hndl;
+   bta_av_cb.offload_start_v2 = false;
+   log::info(
+@@ -3218,7 +3228,7 @@ void bta_av_vendor_offload_stop() {
+  ******************************************************************************/
+ void bta_av_offload_req(tBTA_AV_SCB* p_scb, tBTA_AV_DATA* /*p_data*/) {
+   tBTA_AV bta_av_data = {};
+-  tBT_A2DP_OFFLOAD offload_start;
++  tBT_A2DP_OFFLOAD offload_start{};
+   log::debug("stream {}, audio channels open {}", p_scb->started ? "STARTED" : "STOPPED",
+              bta_av_cb.audio_open_cnt);
+ 
+@@ -3243,8 +3253,13 @@ void bta_av_offload_req(tBTA_AV_SCB* p_scb, tBTA_AV_DATA* /*p_data*/) {
+   if (codec_config->isHardwareProviderCodec()) {
+     bta_av_vendor_offload_start_v2(p_scb, static_cast<A2dpCodecConfigExt*>(codec_config));
+   } else {
+-    bta_av_offload_codec_builder(p_scb, &offload_start);
+-    bta_av_vendor_offload_start(p_scb, &offload_start);
++    sheng::lhdc::ControllerRecord lhdc_record{};
++    if (!bta_av_offload_codec_builder(p_scb, &offload_start, lhdc_record)) {
++      bta_av_data.status = BTA_AV_FAIL_STREAM;
++      (*bta_av_cb.p_cback)(BTA_AV_OFFLOAD_START_RSP_EVT, &bta_av_data);
++      return;
++    }
++    bta_av_vendor_offload_start(p_scb, &offload_start, lhdc_record);
+   }
+ }
+ 
+@@ -3275,13 +3290,22 @@ void bta_av_offload_rsp(tBTA_AV_SCB* p_scb, tBTA_AV_DATA* p_data) {
+   (*bta_av_cb.p_cback)(BTA_AV_OFFLOAD_START_RSP_EVT, &bta_av_data);
+ }
+ 
+-static void bta_av_offload_codec_builder(tBTA_AV_SCB* p_scb, tBT_A2DP_OFFLOAD* p_a2dp_offload) {
++static bool bta_av_offload_codec_builder(tBTA_AV_SCB* p_scb, tBT_A2DP_OFFLOAD* p_a2dp_offload,
++                                         sheng::lhdc::ControllerRecord& lhdc_record) {
+   A2dpCodecConfig* CodecConfig = bta_av_get_a2dp_current_codec();
+   btav_a2dp_codec_index_t codec_index = A2DP_SourceCodecIndex(p_scb->cfg.codec_info);
+   uint32_t codec_type = 0;
+   uint16_t mtu = p_scb->stream_mtu;
+   log::debug("codec_index = {}", codec_index);
+   switch (codec_index) {
++    case BTAV_A2DP_CODEC_INDEX_SOURCE_LHDCV5: {
++      auto selection = sheng::lhdc::parse(p_scb->cfg.codec_info, AVDT_CODEC_SIZE,
++                                         CodecConfig->getCodecConfig().codec_specific_1);
++      if (!selection) return false;
++      codec_type = sheng::lhdc::kControllerCodecType;
++      lhdc_record = sheng::lhdc::controllerRecord(*selection);
++      break;
++    }
+     case BTAV_A2DP_CODEC_INDEX_SOURCE_SBC:
+       codec_type = BTA_AV_CODEC_TYPE_SBC;
+       if (A2DP_GetMaxBitpoolSbc(p_scb->cfg.codec_info) <= A2DP_SBC_BITPOOL_MIDDLE_QUALITY) {
+@@ -3306,7 +3330,7 @@ static void bta_av_offload_codec_builder(tBTA_AV_SCB* p_scb, tBT_A2DP_OFFLOAD* p
+       break;
+     default:
+       log::error("Unknown Codec type");
+-      return;
++      return false;
+   }
+   if (mtu > MAX_3MBPS_AVDTP_MTU) {
+     mtu = MAX_3MBPS_AVDTP_MTU;
+@@ -3332,6 +3356,9 @@ static void bta_av_offload_codec_builder(tBTA_AV_SCB* p_scb, tBT_A2DP_OFFLOAD* p
+     case 88200:
+       p_a2dp_offload->sample_rate = BTAV_A2DP_CODEC_SAMPLE_RATE_88200;
+       break;
++    case 192000:
++      p_a2dp_offload->sample_rate = BTAV_A2DP_CODEC_SAMPLE_RATE_192000;
++      break;
+     case 96000:
+       p_a2dp_offload->sample_rate = BTAV_A2DP_CODEC_SAMPLE_RATE_96000;
+       break;
+@@ -3339,7 +3366,7 @@ static void bta_av_offload_codec_builder(tBTA_AV_SCB* p_scb, tBT_A2DP_OFFLOAD* p
+   if (stack::l2cap::get_interface().L2CA_GetRemoteChannelId(p_scb->l2c_cid,
+                                                             &p_a2dp_offload->l2c_rcid) == false) {
+     log::error("Failed to fetch l2c rcid");
+-    return;
++    return false;
+   }
+   switch (CodecConfig->getAudioBitsPerSample()) {
+     case 16:
+@@ -3354,9 +3381,12 @@ static void bta_av_offload_codec_builder(tBTA_AV_SCB* p_scb, tBT_A2DP_OFFLOAD* p
+   }
+   p_a2dp_offload->ch_mode = A2DP_GetTrackChannelCount(p_scb->cfg.codec_info);
+   p_a2dp_offload->encoded_audio_bitrate = CodecConfig->getTrackBitRate();
++  if (codec_type == sheng::lhdc::kControllerCodecType) return true;
+   if (!CodecConfig->getCodecSpecificConfig(p_a2dp_offload)) {
+     log::error("not a valid codec info");
++    return false;
+   }
++  return true;
+ }
+ void bta_av_api_set_peer_sep(tBTA_AV_DATA* p_data) {
+   log::debug("bd_addr={}, sep:{}", p_data->peer_sep.addr, p_data->peer_sep.sep);

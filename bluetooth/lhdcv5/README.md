@@ -1,0 +1,9 @@
+# sheng LHDCv5
+
+`build.sh /absolute/path/to/new/out full` 在私有挂载命名空间内构建 `custom_sheng-cp2a-userdebug`。`modules` 模式构建 `com.android.bt`、`ShengDolby` 和 `vendorimage`。在 Linux 上使用具有挂载权限的账户，从具备完整 Android 构建依赖的源码树运行。为每次构建指定一个不存在的输出目录。
+
+`pixelos-bt.patch` 对应 PixelOS Bluetooth 提交 `af925d08ea46426e27b1dc6f8d15e7a7f1b2f7ae`。构建入口只在隔离视图应用补丁、生成 QTI NDK 源码并为三种主 A2DP 输出添加 LHDC 格式。发布时将蓝牙模块、设备音频策略和耳机音效应用配套使用。
+
+`aidl/vendor/qti/hardware/bluetooth/audio` 保留 Qualcomm 声明和原始包名，取自 Onyx 接口参考补丁所在提交 `8f3e8423fe0ab3d4da4d649a7f7ae9574661c4f1`。接口补丁 SHA-256 为 `21a563e20c23986b9e4a739a06d182e7566e9579c54f1224fc3f8b0e31694064`。`os3-lhdc-capability.parcel` 是 sheng OS3.0.303.0 音频库序列化的厂商能力。`test-provider.sh EXISTING_SHENG_OUT os3-lhdc-capability.parcel` 使用本产品构建的工具、ARM64 运行库及 QEMU 验证该 Parcel 与协商测试向量。
+
+当前适配处理带 V5 能力的立体声 ABR 配置。控制器按协商 IE 生成 45 字节厂商记录，输入不受支持时由蓝牙栈决定软件路径。哈曼应用按活动耳机地址和主 HAL 的 A2DP 输出路由选择音乐场景。
