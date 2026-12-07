@@ -444,6 +444,11 @@ public final class AtmosApplication extends ContextWrapper {
   void requestBoseOfferRefresh() { boseOffers.request(); }
 
   private void refreshBoseOffer() {
+    if (boseExit != null) {
+      offeredBoseExit = null;
+      boseRouteHint = R.string.effect_picker_unavailable;
+      return;
+    }
     try {
       spatial.route();
       updateBoseOffer(mediaOutputType());
@@ -472,6 +477,15 @@ public final class AtmosApplication extends ContextWrapper {
     }
     offeredBoseExit = key;
     boseRouteHint = port >= 0 || key != null ? 0 : hint;
+  }
+
+  // The pending request already pins a classified headset. Observe the policy route without
+  // triggering Bluetooth profile synchronization. bosePort rechecks the connected headset.
+  private String boseExitRouteKey() {
+    var devices = getSystemService(AudioManager.class).getDevicesForAttributes(MEDIA);
+    if (devices.size() != 1) return null;
+    var device = devices.get(0);
+    return SpatialHeadphones.key(device.getInternalType(), device.getAddress());
   }
 
   private int bosePort(int output) {
@@ -1187,15 +1201,20 @@ public final class AtmosApplication extends ContextWrapper {
         effect = new AudioEffect(TYPE_NULL, DAP, 10, 0);
         watch(effect);
       }
+      if (boseExit != null) {
+        spatial.refresh();
+        String route = boseExitRouteKey();
+        boolean released = !spatial.headphoneCleanupPending();
+        // Let AudioService persist the disabled member before polling category-dependent gates.
+        var step = boseExit.next(requestGeneration, route, released,
+            () -> bosePort(mediaOutputType()) > 0, SystemClock.elapsedRealtime());
+        if (step == BoseSpatialExit.Step.WAIT) { retryDelay = 150; return; }
+        if (step == BoseSpatialExit.Step.CANCEL) throw new IllegalStateException(
+            "Spatial headphone exit changed or timed out: routed=" + (route != null)
+                + " sameEndpoint=" + boseExit.endpoint.equals(route) + " cleanupComplete=" + released);
+      }
       refreshRoutedRegistry();
       UUID target = availableImplementation(desiredEffect);
-      if (boseExit != null) {
-        spatial.refresh(); // AudioService persists the disabled membership asynchronously.
-        var step = boseExit.next(requestGeneration, spatial.currentHeadphoneKey(),
-            !spatial.headphoneCleanupPending(), bosePort(mediaOutputType()) > 0, SystemClock.elapsedRealtime());
-        if (step == BoseSpatialExit.Step.WAIT) { retryDelay = 150; return; }
-        if (step == BoseSpatialExit.Step.CANCEL) throw new IllegalStateException("Spatial headphone exit changed or timed out");
-      }
       boolean rejected = unavailable(desiredEffect, target) && desiredEffect != committedEffect;
       if (rejected) {
         desiredEffect = committedEffect;
