@@ -128,6 +128,12 @@ blob_fixups: blob_fixups_user_type = {
         .replace_needed('libtinyxml2.so', 'libtinyxml2-v34.so'),
     'vendor/etc/init/hw/init.batterysecret.rc' : blob_fixup()
         .regex_replace('group system system wakelock', 'group system system usb wakelock'),
+    (
+        'vendor/lib64/btaudio_offload_if.so',
+        'vendor/lib64/hw/android.hardware.bluetooth.audio-impl-qti.so',
+        'vendor/lib64/hw/audio.bluetooth_qti.default.so',
+        'vendor/lib64/libbluetooth_audio_session_aidl_qti.so',
+    ): blob_fixup().replace_needed('vendor.qti.hardware.bluetooth.audio-V1-ndk.so', 'libsheng_qti_btaudio_v1.so'),
 }  # fmt: skip
 # The supplied sheng package has malformed XML declarations in these files.
 blob_fixups.update({
