@@ -89,7 +89,7 @@ def set_planes(directory, pcm):
         (directory / name).write_bytes(samples[channel::2].tobytes())
 
 
-def sheng_host(legacy, work):
+def sheng_host(legacy, work, *, include_common=False):
     source = checked(legacy / 'replay.py', HOST_HASH).decode()
     # Keep the original init, SET, process, readback, allocator and file services.
     # Load each channel from an immutable plane and process one block per observation.
@@ -102,6 +102,14 @@ def sheng_host(legacy, work):
             call(0xb0040520)
 ''')
     source = source.replace("VER = Path('/root/sheng-pixelos/android/device/xiaomi/sheng/interfaces/compat/harman/verification')", 'VER = Path(' + repr(str(VER)) + ')')
+    if include_common:
+        # The original observer selects the middle group using the node slot byte.
+        # Remove only that observation filter. LWN1..4 are inactive list markers.
+        slot_filter = "'r3 = memub(r5+#160)','p0 = cmp.eq(r3,#2)',f'if (!p0) jump skip_{stage}',"
+        check = 'n["processor"] != "0x0"'
+        marker_check = '(n["processor"] != "0x0" or (n["tag"] in ("LWN1", "LWN2", "LWN3", "LWN4") and n["enabled"] == 0))'
+        assert source.count(slot_filter) == source.count(check) == 1
+        source = source.replace(slot_filter, '').replace(check, marker_check)
     path = work / 'sheng_host.py'
     path.write_text(source)
     spec = importlib.util.spec_from_file_location('sheng_host', path)

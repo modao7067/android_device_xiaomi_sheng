@@ -1,0 +1,39 @@
+{
+  "sheng": {
+    "bank_sha256": "5790b53a623e9bbca874795d5a62e2feada3a25cd22ecdcf4235f7eb64b426aa",
+    "pcm_sha256": "dc406f098681b99c08b805cf9250c718cc18ed047008996f95f759a4489864de",
+    "final_nodes": {
+      "UEQ1": true,
+      "ECS0": false,
+      "SDID": false,
+      "SBC0": true,
+      "LMT0": true
+    },
+    "against_thyme": {
+      "reference_offset_frames": 0,
+      "samples": 90112,
+      "unequal_samples": 90100,
+      "fitted_gain_observed_over_reference": 3.234871185,
+      "relative_residual_after_gain_fit": 0.295371112,
+      "rms_error_relative_to_reference": 2.448442123
+    }
+  },
+  "thyme": {
+    "bank_sha256": "6b1f62d0672d6e888dafca1b29a8c86fcd2a3d1eae559f0f3ab665f2d5884373",
+    "pcm_sha256": "43433c23d18b2ad9c34ff91d0b6fb3c9fe712f0b5c055013560921e6c6e16e97",
+    "final_nodes": {
+      "UEQ0": false,
+      "ECS0": false,
+      "MMH0": false,
+      "LMT0": true
+    },
+    "against_thyme": {
+      "reference_offset_frames": 0,
+      "samples": 90112,
+      "unequal_samples": 90100,
+      "fitted_gain_observed_over_reference": 2.721804979,
+      "relative_residual_after_gain_fit": 0.295371112,
+      "rms_error_relative_to_reference": 1.916432542
+    }
+  }
+}
