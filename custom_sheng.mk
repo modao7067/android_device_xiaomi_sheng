@@ -11,6 +11,10 @@ $(call inherit-product, vendor/custom/config/common_full_tablet_wifionly.mk)
 # Install the headphone programs during post-fs-data, before class hal starts.
 PRODUCT_PACKAGES += sheng-bose-import
 
+PRODUCT_PACKAGES += \
+    sheng_harman_speaker_forte \
+    sheng_harman_speaker_bank
+
 # DMS reads its speaker tuning from ODM on sheng.
 PRODUCT_COPY_FILES += \
     device/xiaomi/sheng/configs/audio/dax-default.xml:$(TARGET_COPY_OUT_ODM)/etc/dolby/dax-default.xml

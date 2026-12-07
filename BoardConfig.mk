@@ -31,6 +31,13 @@ TARGET_CPU_ABI := arm64-v8a
 TARGET_CPU_VARIANT := kryo
 
 # Audio
+# The custom product installs the calibrated speaker pair through device ETC modules.
+ifeq ($(TARGET_PRODUCT),custom_sheng)
+PRODUCT_COPY_FILES := $(filter-out \
+    %:$(TARGET_COPY_OUT_ODM)/etc/acdbdata/Forte/Forte_acdb_cal.acdb \
+    %:$(TARGET_COPY_OUT_ODM)/etc/audio/misound_res_spk.bin,$(PRODUCT_COPY_FILES))
+endif
+
 AUDIO_FEATURE_ENABLED_PROXY_DEVICE := true
 AUDIO_FEATURE_ENABLED_DTS_EAGLE := false
 AUDIO_FEATURE_ENABLED_PAL_HIDL := true

@@ -12,3 +12,4 @@ KERNEL_BUILD_OUT_PREFIX := $(if $(filter /%,$(OUT_DIR)),,$(abspath .)/)
 endif
 
 include $(call all-makefiles-under,$(LOCAL_PATH))
+include device/xiaomi/sheng/configs/audio/harman/Android.mk
