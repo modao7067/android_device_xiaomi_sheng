@@ -33,3 +33,9 @@ run=$(mktemp -d "$job/live.XXXXXXXX")
 2. 在 `window.log` 找到这段播放对应的 AGM connect/disconnect。AF session 与 AGM session 使用不同的编号。只有在端点和时间窗口唯一时，才登记活动的 AGM session/AIF。缺日志、镜像、多活动流或仅看到 standby 的窗口，记为证据不足。`DONE` 只说明探针观察到路由与帧推进。
 3. 在**已有授权的厂商只读诊断入口**，同窗枚举 `0xc0001003` 的实际 MID/MIID，再按该实例查四字节场景 PID `0x1000a109`，保存返回码、大小和值。外放预期 MID `0x1000a100`，耳机 `0x1000a102`。历史外放读数和静态实例号不能替代现场枚举。若无授权读口或出现 AVC，保留原始错误，该次只验到框架路由。若要确认使用了哪份 HMBU，还须同图的资源加载身份和可复原输出对照。
 4. `verification/pal_scene.py` （位于上一级目录）输入原厂 ODM `etc`，解析默认 deep-buffer RX 实例 1 的 PAL stream/device/devicepp，沿 Forte GKVT/GKVL/POOL 到子图，再按场景标签、实例、定义与 POOL 查实际 payload。A2DP 用 LDAC 配置。现场只有在完整键向量一致时才能对照此结果。`forte_scene.py --graph` 可在新文件中对单个子图试生成 selector 6。10S 的场景 6 属于原厂关闭操作；这些离线候选不安装到平板。
+
+## 外放自然待机与重开
+
+仅在已分配的平板窗口使用已安装的探针，准备安静的独占外放、媒体 1/25 和新的证据目录。运行 `python3 speaker_cycle.py "$SERIAL" "$run/speaker-cycle"`。两次播放各由现有 `capture.sh` 启动和结束。首次结束后最多观察 30 秒，普通日志中对应 PAL stream 与 AGM graph 都完成关闭后才开始第二次播放，超时保留第一段证据。测试只操作探针自己的播放，不写场景、媒体音量或路由。需要验证某个已准备的音效配置时，在窗口开始前记录其原场景和启用状态。
+
+`lifecycle.log` 连续覆盖首次建图、自然待机、再次建图。`ShengHarmanRoute` 给出端口和 AudioTrack session。`pal_stream_open` / `pal_stream_close` 给出流类型、handle 和状态；`AGM graph_open` / `graph_close` 给出图 handle、返回值，以及可见模块的 `miid mid tag`。`EffectMiSound` 给出命令号，`MiSoundQdspGefDriver` 可给出设备、tag、key、data。需要核对文件身份时，在同窗保留 FastRPC 文件服务实际输出的带路径成功行，例如 `Successfully opened file %s`；原厂库包含该格式，默认日志级别及具体打开路径可能没有此行。缓存写入、仅有尝试打开的路径、相同的场景名或两次应用 session 均不能单独证明目标外放实例已恢复。
