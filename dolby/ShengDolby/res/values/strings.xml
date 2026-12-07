@@ -70,7 +70,6 @@
     <string name="mi_enable">Effect enable readback mismatch.</string>
     <string name="mi_read_error">Invalid scene readback (status %1$d, value %2$d).</string>
     <string name="mi_status_error">%1$s returned %2$d.</string>
-    <string name="mi_harman_pending">Harman Kardon speaker tuning is awaiting device verification.</string>
     <string name="mi_global_enabled">Xiaomi Sound is enabled for global playback.</string>
     <string name="system_eq">System equalizer</string>
     <string name="system_eq_hint">The system equalizer adjusts the sound of the selected effect. Choose a style or adjust a band to create a custom sound.</string>

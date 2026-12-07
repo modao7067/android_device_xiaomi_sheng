@@ -36,7 +36,7 @@ public final class AtmosActivity extends Activity {
     private TextView effectValue;
     private android.app.Dialog selectionPage;
     private android.app.Dialog effectPicker;
-    private int pickerHint, pickerHistenHint, pickerViperHint, pickerBoseHint, pickerSelection;
+    private int pickerHint, pickerHarmanHint, pickerHistenHint, pickerViperHint, pickerBoseHint, pickerSelection;
     private HistenStatus pickerHistenStatus;
     private int checkedEffect = MiSoundAudition.UNKNOWN;
     private TextView listenStatus, spatialStatus;
@@ -63,7 +63,7 @@ public final class AtmosActivity extends Activity {
                     || (checkedEffect == MiSoundAudition.BOSE && shownBoseProgram != currentBoseProgram()))) update();
             if (effectPicker != null && effectPicker.isShowing()
                     && (pickerHint != controller.oRealityRouteHint() || pickerHistenHint != controller.histenRouteHint()
-                        || pickerViperHint != controller.viperRouteHint() || pickerBoseHint != controller.boseAvailabilityHint()
+                        || pickerHarmanHint != controller.harmanRouteHint() || pickerViperHint != controller.viperRouteHint() || pickerBoseHint != controller.boseAvailabilityHint()
                         || pickerHistenStatus != controller.getState().histen || pickerSelection != checkedEffect)) {
                 effectPicker.dismiss();
                 showEffects();
@@ -451,6 +451,7 @@ public final class AtmosActivity extends Activity {
                 MiSoundAudition.VIPER, MiSoundAudition.HISTEN, MiSoundAudition.OREALITY, MiSoundAudition.BOSE, MiSoundAudition.OFF};
         String[] names = new String[order.length];
         pickerHint = controller.oRealityRouteHint();
+        pickerHarmanHint = controller.harmanRouteHint();
         pickerHistenHint = controller.histenRouteHint();
         pickerViperHint = controller.viperRouteHint();
         pickerBoseHint = controller.boseAvailabilityHint();
@@ -462,7 +463,7 @@ public final class AtmosActivity extends Activity {
             names[i] = getString(EFFECT_TITLES[order[i]]);
             int hint = 0;
             if (order[i] == MiSoundAudition.HARMAN)
-                hint = R.string.effect_picker_unavailable;
+                hint = pickerHarmanHint;
             else if (order[i] == MiSoundAudition.OREALITY) hint = pickerHint;
             else if (order[i] == MiSoundAudition.HISTEN) hint = pickerHistenHint;
             else if (order[i] == MiSoundAudition.VIPER) hint = pickerViperHint;

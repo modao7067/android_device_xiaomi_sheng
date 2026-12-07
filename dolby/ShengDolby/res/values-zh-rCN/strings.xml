@@ -70,7 +70,6 @@
     <string name="mi_enable">效果启用状态读回不符。</string>
     <string name="mi_read_error">场景读回无效（状态 %1$d，数值 %2$d）。</string>
     <string name="mi_status_error">%1$s 返回 %2$d。</string>
-    <string name="mi_harman_pending">哈曼卡顿的扬声器调音正在适配。</string>
     <string name="mi_global_enabled">小米音效的全局播放开关已开启。</string>
     <string name="system_eq">系统均衡器</string>
     <string name="system_eq_hint">系统均衡器可在当前音效的基础上调节音色。可选择声音风格，也可调整频段来自定义音色。</string>

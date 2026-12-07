@@ -115,6 +115,9 @@ public final class AtmosApplication extends ContextWrapper {
   private BoseSpatialExit boseExit;
   private int desiredBoseProgram;
   private volatile int verifiedBoseProgram;
+  private final HarmanSpeaker harman;
+  private volatile int harmanHint = R.string.effect_picker_unavailable;
+  int harmanRouteHint() { return harmanHint; }
   private volatile int boseRouteHint = R.string.effect_picker_unavailable;
   private int desiredProfile;
   private boolean restored;
@@ -125,7 +128,7 @@ public final class AtmosApplication extends ContextWrapper {
   private final RoutedEffect routedEffect;
   private boolean monitoringRoute;
   private boolean headphonesRegistered, speakerRegistered, histenRegistered, hvsRegistered, hvsDeviceRegistered, viperRegistered;
-  private boolean cureRegistered;
+  private boolean cureRegistered, miRegistered;
   private ViperCure.Endpoint cureEndpoint;
   private android.media.AudioDeviceAttributes hvsEndpoint;
   private volatile int oRealityRouteHint = R.string.effect_picker_unavailable;
@@ -163,7 +166,7 @@ public final class AtmosApplication extends ContextWrapper {
     try { routedEffect.serverDied(); }
     catch (RuntimeException error) { Log.w("ShengDolby", "Release after server death", error); }
     headphonesRegistered = speakerRegistered = histenRegistered = hvsRegistered = hvsDeviceRegistered = viperRegistered = cureRegistered = false;
-    oRealityRouteHint = histenRouteHint = boseRouteHint = viperRouteHint = R.string.effect_picker_unavailable;
+    harmanHint = oRealityRouteHint = histenRouteHint = boseRouteHint = viperRouteHint = R.string.effect_picker_unavailable;
     if (effect != null) {
       try {
         effect.release();
@@ -187,6 +190,7 @@ public final class AtmosApplication extends ContextWrapper {
   public AtmosApplication(Context context) {
     super(context);
     preferences = createDeviceProtectedStorageContext().getSharedPreferences("atmos", MODE_PRIVATE);
+    harman = new HarmanSpeaker(preferences, this::speakerRouted);
     bose = new BoseClassic(preferences);
     boseHeadphones = new BoseHeadphones(preferences);
     desiredBoseProgram = preferences.getInt("bose.program", 0);
@@ -227,6 +231,12 @@ public final class AtmosApplication extends ContextWrapper {
                 worker.removeCallbacks(checkHisten);
                 worker.post(checkHisten);
               }
+            }
+            boolean mediaPlaying = hasActiveMedia(configs);
+            if (mediaPlaying != harmanMediaPlaying) {
+              harmanMediaPlaying = mediaPlaying;
+              worker.removeCallbacks(restoreHarmanPlayback);
+              if (mediaPlaying && desiredEffect == EFFECT_HARMAN) worker.postDelayed(restoreHarmanPlayback, 180);
             }
             boolean active = !configs.isEmpty();
             if (active == playbackActive) return;
@@ -269,7 +279,8 @@ public final class AtmosApplication extends ContextWrapper {
                 spatial.route();
                 if (spatial.hint != 0) spatial.stop();
               }
-              if (isRouted(desiredEffect) || desiredEffect == EFFECT_BOSE) applyEffect();
+              if (isRouted(desiredEffect) || desiredEffect == EFFECT_BOSE || desiredEffect == EFFECT_HARMAN
+                  || harman.pending()) applyEffect();
               else availableImplementation(desiredEffect);
               refreshDolbyTone();
             });
@@ -432,6 +443,7 @@ public final class AtmosApplication extends ContextWrapper {
     histenRouteHint = histen != null ? 0 : output == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
         || output == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || !(histenRegistered || hvsRegistered || hvsDeviceRegistered)
         ? R.string.effect_picker_unavailable : R.string.effect_picker_speaker;
+    harmanHint = speakerOnlyHint(miRegistered && harman.installed(), output);
     updateBoseOffer(output);
     UUID viper = ViperCure.target(output, viperRegistered, cureRegistered, cureEndpoint);
     viperRouteHint = viper != null ? 0 : cureRegistered && output != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
@@ -514,10 +526,12 @@ public final class AtmosApplication extends ContextWrapper {
   private void refreshRoutedRegistry() {
     headphonesRegistered = speakerRegistered = histenRegistered = hvsRegistered = hvsDeviceRegistered = viperRegistered = cureRegistered = false;
     viperRouteHint = R.string.effect_picker_unavailable;
+    miRegistered = false;
     var descriptors = AudioEffect.queryEffects();
     spatial.registry(descriptors);
     if (descriptors != null) for (var descriptor : descriptors) {
       headphonesRegistered |= OReality.HEADPHONES.equals(descriptor.uuid);
+      miRegistered |= MI_SOUND.equals(descriptor.uuid);
       cureRegistered |= ViperCure.UUID_HP.equals(descriptor.uuid);
       viperRegistered |= RoutedEffect.VIPER_SPEAKER.equals(descriptor.uuid);
       hvsRegistered |= HvsHeadphones.UUID_HP.equals(descriptor.uuid);
@@ -648,11 +662,11 @@ public final class AtmosApplication extends ContextWrapper {
   }
 
   private static boolean supported(int mode) {
-    return mode == EFFECT_DOLBY || mode == EFFECT_BOSE || mode == EFFECT_XIAOMI || isRouted(mode) || mode == EFFECT_OFF;
+    return mode == EFFECT_DOLBY || mode == EFFECT_BOSE || usesMiSound(mode) || isRouted(mode) || mode == EFFECT_OFF;
   }
 
   static boolean supportsTone(int mode) {
-    return supported(mode) && mode != EFFECT_OFF && mode != EFFECT_UNKNOWN;
+    return supported(mode) && mode != EFFECT_HARMAN && mode != EFFECT_OFF && mode != EFFECT_UNKNOWN;
   }
 
   public synchronized void setSelectedEffect(int mode) {
@@ -861,7 +875,7 @@ public final class AtmosApplication extends ContextWrapper {
     synchronized (this) {
       if (workerGeneration != requestGeneration) return;
       // Keep the user's routed effect selection across a transient empty or unsupported route.
-      boolean suspended = mode == EFFECT_OFF && (isRouted(desiredEffect) || desiredEffect == EFFECT_BOSE);
+      boolean suspended = mode == EFFECT_OFF && (isRouted(desiredEffect) || desiredEffect == EFFECT_BOSE || desiredEffect == EFFECT_HARMAN);
       if (mode == EFFECT_BOSE && (desiredBoseProgram != verifiedBoseProgram || desiredBosePort != verifiedBosePort)) {
         if (!preferences.edit().putInt(boseProgramKey(desiredBosePort), desiredBoseProgram).commit())
           throw new IllegalStateException("Unable to save verified Bose program");
@@ -910,7 +924,7 @@ public final class AtmosApplication extends ContextWrapper {
     }
   }
 
-  private static boolean validScene(int value) {
+  static boolean validScene(int value) {
     return value == SCENE_AUTO || value == SCENE_MUSIC || value == SCENE_MOVIE;
   }
 
@@ -1016,6 +1030,20 @@ public final class AtmosApplication extends ContextWrapper {
 
   // Opening a new speaker playback path resets the DSP selector while MiSound
   // retains its cached mode. Reapply the selected fixed scene on playback changes.
+  private boolean harmanMediaPlaying;
+  private final Runnable restoreHarmanPlayback = this::restoreHarmanPlaybackOnWorker;
+
+  private void restoreHarmanPlaybackOnWorker() {
+    if (!state.ready || state.selectedEffect != EFFECT_HARMAN || desiredEffect != EFFECT_HARMAN
+        || workerGeneration != requestGeneration || !speakerRouted()) return;
+    try {
+      harman.select(miSound, true);
+    } catch (RuntimeException error) {
+      reportError(error);
+      worker.post(reconcile);
+    }
+  }
+
   private boolean playbackActive;
   private final Runnable restorePlayingScene = () -> {
     if (!state.ready || state.selectedEffect != EFFECT_XIAOMI || desiredEffect != EFFECT_XIAOMI
@@ -1073,7 +1101,7 @@ public final class AtmosApplication extends ContextWrapper {
       watch(miSound);
       return;
     }
-    if (mode == EFFECT_XIAOMI) throw new IllegalStateException("MiSound not registered");
+    if (usesMiSound(mode)) throw new IllegalStateException("MiSound not registered");
   }
 
   private void watch(AudioEffect engine) {
@@ -1083,7 +1111,7 @@ public final class AtmosApplication extends ContextWrapper {
     engine.setEnableStatusListener((unused, enabled) -> {
       if (engine != effect && engine != miSound && !routedEffect.owns(engine)) return;
       boolean wanted = (engine == effect && (desiredEffect == EFFECT_DOLBY || (desiredEffect == EFFECT_BOSE && boseRouteHint == 0)))
-          || (engine == miSound && desiredEffect == EFFECT_XIAOMI)
+          || (engine == miSound && (desiredEffect == EFFECT_XIAOMI || (desiredEffect == EFFECT_HARMAN && harmanHint == 0)))
           || (routedEffect.owns(engine) && isRouted(desiredEffect));
       if (enabled != wanted) worker.post(reconcile);
     });
@@ -1123,6 +1151,7 @@ public final class AtmosApplication extends ContextWrapper {
         audio.getStreamMinVolume(AudioManager.STREAM_MUSIC), audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
   }
 
+  private static boolean usesMiSound(int mode) { return mode == EFFECT_XIAOMI || mode == EFFECT_HARMAN; }
   private static boolean usesDap(int selection) { return selection == EFFECT_DOLBY || selection == EFFECT_BOSE; }
   private void applyMode(int selection) {
     int port = selection == EFFECT_BOSE ? bosePort(mediaOutputType()) : -1;
@@ -1130,9 +1159,13 @@ public final class AtmosApplication extends ContextWrapper {
     boseHeadphones.releaseExcept(effect, port);
     if (port != 0) bose.restore(effect);
     if (!isRouted(selection)) routedEffect.stop();
-    if (selection == EFFECT_XIAOMI) {
+    if (selection != EFFECT_HARMAN && miSound != null) harman.restore(miSound);
+    if (usesMiSound(selection)) {
       setDolbyEnabled(false);
+      boolean resumeHarman = selection == EFFECT_HARMAN && (!miSound.getEnabled()
+          || !state.ready || state.selectedEffect != EFFECT_HARMAN);
       setMiSoundEnabled(true);
+      if (selection == EFFECT_HARMAN) harman.select(miSound, resumeHarman);
     } else {
       // Disable MiSound before changing DAP so both engines never overlap.
       setMiSoundEnabled(false);
@@ -1152,7 +1185,7 @@ public final class AtmosApplication extends ContextWrapper {
 
   private boolean verifyMode(int selection) {
     if (!effect.hasControl()
-        || (selection == EFFECT_XIAOMI && (miSound == null || !miSound.hasControl()))) return false;
+        || (usesMiSound(selection) && (miSound == null || !miSound.hasControl()))) return false;
     boolean dapEngine = StockDms.isEnabled(effect);
     boolean dapInstance = effect.getEnabled();
     boolean miEngine = miSound != null && miSound.getEnabled();
@@ -1164,7 +1197,8 @@ public final class AtmosApplication extends ContextWrapper {
         && (selection != EFFECT_BOSE || (bosePort(mediaOutputType()) == desiredBosePort
             && (desiredBosePort == 0 ? bose.matches(effect, desiredBoseProgram)
                 : boseHeadphones.matches(effect, desiredBosePort, desiredBoseProgram))))
-        && miEngine == (selection == EFFECT_XIAOMI);
+        && miEngine == usesMiSound(selection)
+        && (selection != EFFECT_HARMAN || harman.selected(miSound));
   }
 
   private void switchAndVerify(int mode, boolean failed) {
@@ -1183,7 +1217,8 @@ public final class AtmosApplication extends ContextWrapper {
   }
 
   private boolean unavailable(int selection, UUID target) {
-    return (selection == EFFECT_BOSE && bosePort(mediaOutputType()) < 0) || (isRouted(selection) && target == null);
+    return (selection == EFFECT_HARMAN && harmanHint != 0)
+        || (selection == EFFECT_BOSE && bosePort(mediaOutputType()) < 0) || (isRouted(selection) && target == null);
   }
   private void applyEffect() {
     worker.removeCallbacks(reconcile);

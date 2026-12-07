@@ -15,7 +15,7 @@ final class MiSoundAudition {
     private final AtmosApplication controller;
     private final Listener listener;
     private final java.util.function.Consumer<AtmosApplication.State> changed = this::render;
-    private boolean started, showHarmanNotice;
+    private boolean started;
     private int lastBoseHint;
 
     MiSoundAudition(Activity activity, AtmosApplication controller, Listener listener) {
@@ -32,10 +32,9 @@ final class MiSoundAudition {
 
     void choose(int option) {
         if (!started) return;
-        showHarmanNotice = option == HARMAN;
-        if (showHarmanNotice) { render(controller.getState()); return; }
+        if (option == HARMAN && controller.harmanRouteHint() != 0) { render(controller.getState()); return; }
         if (option == BOSE && controller.boseAvailabilityHint() != 0) { render(controller.getState()); return; }
-        if (option == BOSE || option == OFF || option == XIAOMI || option == DOLBY || option == OREALITY || option == HISTEN || option == VIPER) {
+        if (option == HARMAN || option == BOSE || option == OFF || option == XIAOMI || option == DOLBY || option == OREALITY || option == HISTEN || option == VIPER) {
             listener.onState(UNKNOWN, activity.getString(R.string.mi_pending));
             controller.setSelectedEffect(option);
         }
@@ -67,10 +66,10 @@ final class MiSoundAudition {
             listener.onState(UNKNOWN, reason);
             return;
         }
-        int message = showHarmanNotice ? R.string.mi_harman_pending : state.failed ? R.string.apply_failed
+        int message = state.failed ? R.string.apply_failed
                 : selected == XIAOMI ? R.string.mi_global_enabled : selected == HISTEN ? histenMessage(state.histen)
                 : selected == VIPER && state.cure != null ? state.cureMessage
-                : (selected == DOLBY || selected == OREALITY || selected == VIPER || selected == BOSE) ? R.string.enabled
+                : (selected == HARMAN || selected == DOLBY || selected == OREALITY || selected == VIPER || selected == BOSE) ? R.string.enabled
                 : selected == OFF ? R.string.disabled : R.string.waiting;
         listener.onState(selected, activity.getString(message));
     }

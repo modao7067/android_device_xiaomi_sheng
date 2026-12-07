@@ -70,7 +70,6 @@
     <string name="mi_enable">讀取到的音效啟用狀態與預期不符。</string>
     <string name="mi_read_error">無法讀取有效的場景設定（狀態 %1$d，數值 %2$d）。</string>
     <string name="mi_status_error">%1$s 傳回 %2$d。</string>
-    <string name="mi_harman_pending">哈曼卡頓的揚聲器調音正在適配。</string>
     <string name="mi_global_enabled">小米音效的全域播放開關已開啟。</string>
     <string name="system_eq">系統等化器</string>
     <string name="system_eq_hint">系統等化器可在目前音效的基礎上調整音色。你可以選擇聲音風格，也可以調整頻段來自訂音色。</string>

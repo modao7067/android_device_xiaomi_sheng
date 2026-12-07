@@ -37,7 +37,7 @@ public final class DolbyTileService extends TileService {
 
         int hint(AtmosApplication controller) {
             switch (this) {
-                case HARMAN: return R.string.effect_picker_unavailable;
+                case HARMAN: return controller.harmanRouteHint();
                 case VIPER: return controller.viperRouteHint();
                 case HISTEN: return controller.histenRouteHint();
                 case OREALITY: return controller.oRealityRouteHint();
