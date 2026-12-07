@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.lineageos.sheng.dolby" android:versionCode="57" android:versionName="3.0.8">
+    package="org.lineageos.sheng.dolby" android:versionCode="58" android:versionName="3.0.9">
     <uses-sdk android:minSdkVersion="1" android:targetSdkVersion="37" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.MODIFY_DEFAULT_AUDIO_EFFECTS" />
