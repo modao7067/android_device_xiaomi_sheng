@@ -1,0 +1,97 @@
+--- a/system/bta/av/bta_av_aact.cc
++++ b/system/bta/av/bta_av_aact.cc
+@@ -3079,10 +3079,61 @@
+   return osi_property_get_int32("persist.bluetooth.a2dp_offload.coex_buf_count", 0);
+ }
+ 
++// sheng's non-V2 Qualcomm controller uses its A2DP multimedia command for LHDC.
++static constexpr uint16_t kShengMultimediaOpcode = 0xfc0a;
++static tBTA_AV_HNDL sheng_lhdc_handle = BTA_AV_INVALID_HANDLE;
++
++static void sheng_lhdc_start_complete(tBTM_VSC_CMPL* result) {
++  tBTA_AV response{};
++  const bool valid = result->param_len >= 2 && result->p_param_buf[1] == 0x0a;
++  const auto status = result->param_len && result->p_param_buf[0] ? result->p_param_buf[0]
++                    : valid ? 0 : static_cast<int>(BTA_AV_FAIL_STREAM);
++  log::info("sheng LHDC controller start status={} reply_bytes={}", status, result->param_len);
++  if (!sheng_lhdc_handle || bta_av_cb.offload_start_pending_hndl != sheng_lhdc_handle) return;
++  if (status == 0) bta_av_cb.offload_started_hndl = sheng_lhdc_handle;
++  else sheng_lhdc_handle = BTA_AV_INVALID_HANDLE;
++  bta_av_cb.offload_start_pending_hndl = BTA_AV_INVALID_HANDLE;
++  response.status = static_cast<tBTA_AV_STATUS>(status);
++  (*bta_av_cb.p_cback)(BTA_AV_OFFLOAD_START_RSP_EVT, &response);
++}
++
++static void sheng_lhdc_start(tBTA_AV_SCB* scb, const tBT_A2DP_OFFLOAD& config) {
++  // QTI start takes the negotiated media codec IE, padded in a 44-byte field.
++  std::array<uint8_t, 66> command{};
++  uint8_t* p = command.data();
++  *p++ = 0x0a;
++  *p++ = 0x40;  // LHDC family
++  *p++ = 0;
++  *p++ = 0x40;
++  p += 3;
++  *p++ = config.scms_t_enable[0];
++  *p++ = 2;
++  UINT16_TO_STREAM(p, config.sample_rate);
++  UINT16_TO_STREAM(p, config.acl_hdl);
++  UINT16_TO_STREAM(p, config.l2c_rcid);
++  UINT16_TO_STREAM(p, std::min<uint16_t>(config.mtu, 663) + 12);
++  *p++ = 1;
++  p += 2;
++  *p++ = 0x96;
++  ++p;
++  std::copy_n(scb->cfg.codec_info, scb->cfg.codec_info[0] + 1, p);
++  bta_av_cb.offload_start_pending_hndl = scb->hndl;
++  bta_av_cb.offload_start_v2 = false;
++  sheng_lhdc_handle = scb->hndl;
++  log::info("sheng LHDC QTI start sample_mask={} acl={} cid={} mtu={}", config.sample_rate,
++            config.acl_hdl, config.l2c_rcid, config.mtu);
++  get_btm_client_interface().vendor.BTM_VendorSpecificCommand(kShengMultimediaOpcode,
++          command.size(), command.data(), sheng_lhdc_start_complete);
++}
++
+ static void bta_av_vendor_offload_start(tBTA_AV_SCB* p_scb, tBT_A2DP_OFFLOAD* offload_start,
+-                                        const sheng::lhdc::ControllerRecord& lhdc_record) {
++                                        const sheng::lhdc::ControllerRecord&) {
+   const bool lhdc = offload_start->codec_type == sheng::lhdc::kControllerCodecType;
+-  const size_t bytes = lhdc ? 25 + lhdc_record.size() : sizeof(tBT_A2DP_OFFLOAD);
++  if (lhdc) {
++    sheng_lhdc_start(p_scb, *offload_start);
++    return;
++  }
++  const size_t bytes = sizeof(tBT_A2DP_OFFLOAD);
+   uint8_t* param = reinterpret_cast<uint8_t*>(osi_malloc(bytes));
+   log::debug("");
+ 
+@@ -3100,12 +3151,7 @@
+   UINT16_TO_STREAM(p_param, offload_start->acl_hdl);
+   UINT16_TO_STREAM(p_param, offload_start->l2c_rcid);
+   UINT16_TO_STREAM(p_param, offload_start->mtu);
+-  if (lhdc) {
+-    std::copy(lhdc_record.begin(), lhdc_record.end(), p_param);
+-    p_param += lhdc_record.size();
+-  } else {
+-    ARRAY_TO_STREAM(p_param, offload_start->codec_info, (int8_t)sizeof(offload_start->codec_info));
+-  }
++  ARRAY_TO_STREAM(p_param, offload_start->codec_info, (int8_t)sizeof(offload_start->codec_info));
+   bta_av_cb.offload_start_pending_hndl = p_scb->hndl;
+   bta_av_cb.offload_start_v2 = false;
+   log::info(
+@@ -3181,6 +3227,16 @@
+ }
+ 
+ void bta_av_vendor_offload_stop() {
++  if (sheng_lhdc_handle && (sheng_lhdc_handle == bta_av_cb.offload_started_hndl ||
++                           sheng_lhdc_handle == bta_av_cb.offload_start_pending_hndl)) {
++    sheng_lhdc_handle = BTA_AV_INVALID_HANDLE;
++    uint8_t command[] = {0x05, 0};
++    get_btm_client_interface().vendor.BTM_VendorSpecificCommand(kShengMultimediaOpcode,
++            sizeof(command), command, [](tBTM_VSC_CMPL* r) {
++              log::info("sheng LHDC controller stop status={}", r->param_len ? r->p_param_buf[0] : -1);
++            });
++    return;
++  }
+   uint8_t param[255];
+   uint8_t* p_param = param;
+ 

@@ -19,7 +19,8 @@ expected=af925d08ea46426e27b1dc6f8d15e7a7f1b2f7ae
 mkdir "$work/upper" "$work/mount-work"
 mount -t overlay overlay -o "lowerdir=$bt,upperdir=$work/upper,workdir=$work/mount-work" "$bt"
 trap 'umount "$bt" && rm -rf -- "$work"' EXIT
-(cd "$bt" && git apply --check "$d/pixelos-bt.patch" && git apply "$d/pixelos-bt.patch")
+(cd "$bt" && git apply --check "$d/pixelos-bt.patch" && git apply "$d/pixelos-bt.patch" &&
+    git apply --check "$d/qti-controller.patch" && git apply "$d/qti-controller.patch")
 h=$bt/system/audio_hal_interface/sheng
 mkdir "$h"; cp "$d/"{selection.h,offload.h} "$h/"
 for f in "$d"/aidl/vendor/qti/hardware/bluetooth/audio/*.aidl; do

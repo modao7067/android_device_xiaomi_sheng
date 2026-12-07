@@ -6,4 +6,6 @@
 
 `aidl/vendor/qti/hardware/bluetooth/audio` 保留 Qualcomm 声明和原始包名，取自 Onyx 接口参考补丁所在提交 `8f3e8423fe0ab3d4da4d649a7f7ae9574661c4f1`。接口补丁 SHA-256 为 `21a563e20c23986b9e4a739a06d182e7566e9579c54f1224fc3f8b0e31694064`。`os3-lhdc-capability.parcel` 是 sheng OS3.0.303.0 音频库序列化的厂商能力。`test-provider.sh EXISTING_SHENG_OUT os3-lhdc-capability.parcel` 使用本产品构建的工具、ARM64 运行库及 QEMU 验证该 Parcel 与协商测试向量。
 
-当前适配处理带 V5 能力的立体声 ABR 配置。控制器按协商 IE 生成 45 字节厂商记录，输入不受支持时由蓝牙栈决定软件路径。哈曼应用按活动耳机地址和主 HAL 的 A2DP 输出路由选择音乐场景。
+当前适配处理带 V5 能力的立体声 ABR 配置。本机非 V2 控制器通过 QTI 多媒体启停命令传递协商 IE，输入不受支持时由蓝牙栈决定软件路径。哈曼应用按活动耳机地址和主 HAL 的 A2DP 输出路由选择音乐场景。
+
+sheng OS3.0.303.0.WNXCNXM 的 `vendor/lib64/vendor.qti.hardware.bluetooth.audio-V1-ndk.so` 原件 SHA-256 为 `cb763c8d709d4d885916a158e2b18cac3e63776604757daa95c5e8b0f4901bdf`。提取清单为四个厂商调用方分配机型专属库名。
