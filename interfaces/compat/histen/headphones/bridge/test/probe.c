@@ -48,7 +48,17 @@ int main(int argc, char **argv) {
     audio_effect_library_t *lib=dlsym(dso,"AELI"); assert(lib);
     effect_descriptor_t desc; assert(!lib->get_descriptor(&uuid,&desc));
     assert(desc.type.timeLow==0x401142ee && (desc.flags&EFFECT_FLAG_DEVICE_IND));
-    effect_handle_t h; assert(!lib->create_effect(&uuid,11,2,&h));
+    int post = !strcmp(argv[1], "post");
+    effect_handle_t h;
+    if (post) {
+        const effect_uuid_t device = {0xac973391,0xfe3b,0x4fda,0xa36d,{0x88,0xe7,0x69,0x49,0xd2,0xab}};
+        assert(lib->version >= EFFECT_LIBRARY_API_VERSION_3_1 && lib->create_effect_3_1);
+        assert(!lib->get_descriptor(&device,&desc));
+        assert((desc.flags & EFFECT_FLAG_TYPE_MASK) == EFFECT_FLAG_TYPE_POST_PROC);
+        assert(lib->create_effect_3_1(&device,0,85,0,&h)==-EINVAL);
+        assert(!lib->create_effect_3_1(&device,AUDIO_SESSION_DEVICE,85,0,&h));
+        assert(!(*h)->get_descriptor(h,&desc) && !memcmp(&desc.uuid,&device,sizeof(device)));
+    } else assert(!lib->create_effect(&uuid,11,2,&h));
     assert(!cmd(h,EFFECT_CMD_INIT,0,NULL));
     effect_config_t cfg={0}; uint32_t cap=sizeof(cfg);
     assert(!(*h)->command(h,EFFECT_CMD_GET_CONFIG,0,NULL,&cap,&cfg));
@@ -64,7 +74,7 @@ int main(int argc, char **argv) {
         route(h,denied[i]); assert(classify(h,1)==-ENODEV); dry(h);
     }
     route(h,AUDIO_DEVICE_OUT_BLUETOOTH_A2DP); dry(h);
-    if (!strcmp(argv[1],"generic")) assert(!classify(h,1));
+    if (post || !strcmp(argv[1],"generic")) assert(!classify(h,1));
     else route(h,AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES);
     if (!strcmp(argv[1],"absent")) {usleep(120000); dry(h);}
     else {
@@ -82,13 +92,23 @@ int main(int argc, char **argv) {
         }
         int64_t tick=ns();
         while(fread(pcm,sizeof(float),words,stdin)==words) {
-            int64_t start=ns(); assert(!(*h)->process(h,&a,&b)); int64_t dt=ns()-start;
+            int64_t start=ns(); assert(!(*h)->process(h,&a,post ? &a : &b)); int64_t dt=ns()-start;
             if(dt>max)max=dt;
-            assert(fwrite(out,sizeof(float),words,stdout)==words); calls++;
+            assert(fwrite(post ? pcm : out,sizeof(float),words,stdout)==words); calls++;
             tick+=interval; int64_t left=tick-ns(); if(left>0)usleep((useconds_t)(left/1000));
         }
         fprintf(stderr,"calls=%u frames=%d max_callback_ns=%lld wet=%u\n",calls,frames,(long long)max,query(h,1));
         assert(query(h,1)>0);
+        if (post) {
+            uint32_t request[]={0,4,28,2}, reply[11], length=sizeof(reply);
+            assert(!(*h)->command(h,EFFECT_CMD_GET_PARAM,sizeof(request),request,&length,reply));
+            assert(length==sizeof(reply) && !reply[0] && reply[2]==28 && reply[3]==2);
+            assert(reply[4] && reply[5]==1 && reply[6]==query(h,1) && !reply[7]);
+            assert(reply[9]>0 && reply[10]==calls);
+            route(h,AUDIO_DEVICE_OUT_BLUETOOTH_A2DP);
+            assert(!(*h)->command(h,EFFECT_CMD_GET_PARAM,sizeof(request),request,&length,reply));
+            assert(!reply[4] && !reply[6]);
+        }
         // A new headset can have the same device mask. Its first block must
         // contain only its own dry input while the new worker warms up.
         route(h,AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES);

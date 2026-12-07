@@ -13,7 +13,7 @@ crt=${HISTEN_CRTBEGIN:-$top/out-sheng-pixel-final-20261205-r2/soong/.intermediat
 for f in "$public/lib64/libc.so" "$public/lib64/libm.so" "$public/lib64/libdl.so" "$crt"; do [[ -f $f ]] || { echo "missing build input: $f" >&2; exit 2; }; done
 public=$(realpath "$public"); crt=$(realpath "$crt"); tools=$(realpath "$tools"); libc=$(realpath "$libc"); top=$(realpath "$top")
 export TMPDIR="$out/tmp"; mkdir "$TMPDIR"
-flags=(--target=aarch64-linux-android35 -std=gnu11 -O2 -Wall -Wextra -Werror -fPIC -nostdlibinc
+flags=(--target=aarch64-linux-android35 -mno-outline-atomics -std=gnu11 -O2 -Wall -Wextra -Werror -fPIC -nostdlibinc
  -isystem "$libc/include" -isystem "$libc/kernel/uapi/asm-arm64" -isystem "$libc/kernel/uapi" -isystem "$libc/kernel/android/uapi"
  -isystem "$top/hardware/libhardware/include_all" -isystem "$top/system/core/libcutils/include" -isystem "$top/system/media/audio/include")
 link=(-nostdlib -fuse-ld=lld -L"$public/lib64" -Wl,-z,defs,-z,relro,-z,now,-z,max-page-size=16384,--build-id=sha1)

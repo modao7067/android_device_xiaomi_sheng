@@ -25,6 +25,7 @@ final class RoutedEffect {
   private int cureGeneration;
   private boolean genericCure;
   private boolean classified;
+  private int sampledGrant;
   private final HvsClassification hvsGrant = new HvsClassification();
   private final HvsClassification hvsRevoke = new HvsClassification();
   private final HvsHeadphones wet = new HvsHeadphones();
@@ -45,19 +46,36 @@ final class RoutedEffect {
   }
 
   boolean owns(AudioEffect instance) { return instance != null && engine == instance; }
-  boolean isHvs() { return HvsHeadphones.UUID_HP.equals(implementation); }
+  boolean isHvs() { return HvsHeadphones.UUID_HP.equals(implementation) || HvsDevice.UUID_HP.equals(implementation); }
   void resetWetEvidence() { wet.reset(); }
-  HistenStatus readHvs(HvsHeadphones.Reader reader, BooleanSupplier playing) { return wet.read(reader, playing); }
+  HistenStatus readHvs(HvsHeadphones.Reader reader, BooleanSupplier playing) {
+    if (!HvsDevice.UUID_HP.equals(implementation)) return wet.read(reader, playing);
+    HvsDevice.Snapshot snapshot = HvsDevice.read(engine::command);
+    if (snapshot == null || snapshot.grant() == 0) {
+      wet.reset();
+      return HistenStatus.UNAVAILABLE;
+    }
+    if (sampledGrant != snapshot.grant()) {
+      wet.reset();
+      sampledGrant = snapshot.grant();
+    }
+    return wet.read(snapshot::get, playing);
+  }
   int getHvsParameter(int key, int[] words) {
     if (!isHvs() || engine == null || !engine.hasControl())
       throw new IllegalStateException("HVS handle/control unavailable");
+    if (HvsDevice.UUID_HP.equals(implementation)) {
+      var snapshot = HvsDevice.read(engine::command);
+      return snapshot == null ? -1 : snapshot.get(key, words);
+    }
     return engine.getParameter(key, words);
   }
 
   private int writeHvsClassification(int value, HvsClassification history) {
     return history.write(value, openedEndpoint.getInternalType(), openedEndpoint.getAddress(),
-        () -> engine.setParameter(HvsHeadphones.CLASSIFY, value), engine::getId,
-        engine::getParameter, message -> android.util.Log.w("ShengDolby", message));
+        () -> HvsDevice.UUID_HP.equals(implementation) ? HvsDevice.classify(engine::command, value)
+            : engine.setParameter(HvsHeadphones.CLASSIFY, value), engine::getId,
+        this::getHvsParameter, message -> android.util.Log.w("ShengDolby", message));
   }
 
   private boolean matchesEndpoint(AudioDeviceAttributes next) {
@@ -134,7 +152,8 @@ final class RoutedEffect {
     if (!target.equals(implementation) || (useCure && (cure == null || !cure.endpoint.matches(nextCure)))
         || (isHvs() && !matchesEndpoint(endpoint))) {
       stop();
-      engine = new AudioEffect(AudioEffect.EFFECT_TYPE_NULL, target, 0, 0);
+      engine = HvsDevice.UUID_HP.equals(target) ? new AudioEffect(target, endpoint)
+          : new AudioEffect(AudioEffect.EFFECT_TYPE_NULL, target, 0, 0);
       implementation = target;
       if (isHvs()) openedEndpoint = endpoint;
       watch.accept(engine);
@@ -167,6 +186,8 @@ final class RoutedEffect {
   boolean verified(int mode) {
     return engine != null && implementation.equals(targetForMode.apply(mode))
         && (!isHvs() || matchesEndpoint(currentEndpoint.get()))
+        // A recreated patch inherits proxy enable, but not its generic headset grant.
+        && (!HvsDevice.UUID_HP.equals(implementation) || deviceGranted())
         && implementation.equals(engine.getDescriptor().uuid) && engine.hasControl() && engine.getEnabled()
         && (!ViperCure.UUID_HP.equals(implementation) || (cure != null && cure.endpoint.matches(cureEndpoint.get())
             && (!genericCure || (cureGeneration != 0 && cureGeneration == nativeGeneration()))
@@ -175,8 +196,21 @@ final class RoutedEffect {
         && (!VIPER_SPEAKER.equals(implementation) || viperOptimizationMatches(1));
   }
 
+  // A proxy forwards commands to every current patch, and exposes the last reply.
+  // Newly created children inherit enable but start with classification revoked.
+  boolean renewDeviceGrant(int mode) {
+    if (!HvsDevice.UUID_HP.equals(implementation)) return true;
+    return implementation.equals(targetForMode.apply(mode)) && matchesEndpoint(currentEndpoint.get())
+        && engine.hasControl() && writeHvsClassification(1, hvsGrant) == AudioEffect.SUCCESS;
+  }
+
+  private boolean deviceGranted() {
+    var snapshot = HvsDevice.read(engine::command);
+    return snapshot != null && snapshot.grant() != 0;
+  }
+
   HistenStatus readHistenStatus(BooleanSupplier mediaPlaying) {
-    if (isHvs()) return wet.read(engine::getParameter, mediaPlaying);
+    if (isHvs()) return readHvs(this::getHvsParameter, mediaPlaying);
     if (!HISTEN_SPEAKER.equals(implementation) || engine == null)
       return HistenStatus.UNAVAILABLE;
     return HistenStatus.read(value -> engine.getParameter(0, value), mediaPlaying);
@@ -245,6 +279,7 @@ final class RoutedEffect {
       cure = null;
       openedEndpoint = null;
       classified = false;
+      sampledGrant = 0;
       wet.reset();
     }
   }

@@ -37,7 +37,7 @@ with socket.socket(socket.AF_UNIX) as listener, open('daemon.log', 'wb') as log:
     server = subprocess.Popen(daemon, env={**os.environ, 'ANDROID_SOCKET_sheng_histen_hp': str(fd)},
                               pass_fds=[fd], stderr=log)
     try:
-        for mode, period, delay in [('headset', 240, 4), ('generic', 960, 8)]:
+        for mode, period, delay in [('headset', 240, 4), ('generic', 960, 8), ('post', 960, 8)]:
             pcm = probe(mode, period)
             assert len(pcm) == len(music)
             Path(f'{mode}.f32').write_bytes(pcm)

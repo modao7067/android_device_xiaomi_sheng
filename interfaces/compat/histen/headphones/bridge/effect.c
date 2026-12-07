@@ -3,6 +3,7 @@
 #include <hardware/audio_effect.h>
 #include <math.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -16,6 +17,11 @@ static const effect_descriptor_t descriptor = {
     .implementor = "sheng / Huawei Histen",
 };
 
+// Separate UUID preserves the output-mix insert ABI for existing clients.
+static const effect_uuid_t device_uuid = {
+    0xac973391,0xfe3b,0x4fda,0xa36d,{0x88,0xe7,0x69,0x49,0xd2,0xab}};
+static atomic_uint next_grant = 1;
+
 enum { MIN_DELAY = 4, HISTORY_BLOCKS = CAPACITY };
 _Static_assert(__atomic_always_lock_free(sizeof(uint64_t), 0),
                "lock-free diagnostic counter required");
@@ -24,7 +30,8 @@ typedef struct {
   pthread_mutex_t lock;
   effect_config_t config;
   _Atomic enum { IDLE, ACTIVE, DRAIN } state;
-  bool eligible;
+  bool eligible, post;
+  atomic_uint grant, input_rms_bits, matched_blocks, callbacks;
   uint32_t device;
   Transport link;
   uint64_t block;
@@ -37,6 +44,9 @@ typedef struct {
 } Instance;
 
 static void clear_audio(Instance *s) {
+  atomic_store(&s->input_rms_bits, 0);
+  atomic_store(&s->matched_blocks, 0);
+  atomic_store(&s->callbacks, 0);
   s->pos = s->block = s->remaining = 0;
   s->wet_before = s->wet_now = false;
   s->delay = MIN_DELAY;
@@ -77,6 +87,7 @@ static uint64_t render(Instance *s, const float *in, float *out,
       s->wet_before = s->wet_now;
       s->wet_now = s->block >= s->delay &&
                    transport_receive(&s->link, s->block - s->delay, s->ready);
+      if (s->post && s->wet_now) atomic_fetch_add(&s->matched_blocks, 1);
     }
     size_t n = BLOCK - s->pos;
     if (n > frames)
@@ -222,8 +233,22 @@ static int process(effect_handle_t h, audio_buffer_t *in, audio_buffer_t *out) {
     if (frames != b.data.frameCount ||
         (x != y && (x > y ? x - y : y - x) < frames * 8))
       rc = -EINVAL;
-    else
+    else {
+      if (s->post) {
+        // Measure before render: the post-spatializer ports can alias.
+        double energy = 0;
+        for (size_t i = 0; i < frames * 2; ++i) {
+          double sample = a.data.f32[i];
+          energy += sample * sample;
+        }
+        float rms = (float)sqrt(energy / (frames * 2));
+        uint32_t bits;
+        memcpy(&bits, &rms, sizeof(bits));
+        atomic_store_explicit(&s->input_rms_bits, bits, memory_order_relaxed);
+        atomic_fetch_add_explicit(&s->callbacks, 1, memory_order_relaxed);
+      }
       completed = render(s, a.data.f32, b.data.f32, frames);
+    }
   }
   // An invalid descriptor or failed peer acquisition consumed neither port.
   if (rc)
@@ -246,11 +271,17 @@ static int process(effect_handle_t h, audio_buffer_t *in, audio_buffer_t *out) {
 
 static int change_route(Instance *s, bool eligible, bool new_endpoint) {
   if (s->eligible == eligible && !(eligible && new_endpoint)) return 0;
+  atomic_store(&s->grant, 0);
   transport_stop(&s->link);
   clear_audio(s);
   if (s->state == DRAIN) s->state = IDLE;
   int rc = eligible && s->state == ACTIVE ? transport_start(&s->link) : 0;
   s->eligible = eligible && !rc;
+  if (s->post && s->eligible) {
+    unsigned token;
+    do { token = atomic_fetch_add(&next_grant, 1); } while (!token);
+    atomic_store(&s->grant, token);
+  }
   return rc;
 }
 
@@ -313,6 +344,7 @@ static int control(Instance *s, uint32_t cmd, uint32_t size, void *data,
     transport_stop(&s->link);
     clear_audio(s);
     defaults(s);
+    atomic_store(&s->grant, 0);
     s->device = 0;
     s->eligible = false;
     s->state = IDLE;
@@ -336,7 +368,7 @@ static int control(Instance *s, uint32_t cmd, uint32_t size, void *data,
     // SET_DEVICE does not identify a physical endpoint. Even the same mask
     // can announce another headset. Never carry its audio or DSP state over.
     s->device = mask;
-    rc = change_route(s, mask == AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES, true);
+    rc = change_route(s, !s->post && mask == AUDIO_DEVICE_OUT_BLUETOOTH_A2DP_HEADPHONES, true);
     break;
   }
   case EFFECT_CMD_ENABLE:
@@ -376,6 +408,19 @@ static int control(Instance *s, uint32_t cmd, uint32_t size, void *data,
     *capacity = 0;
   return status_reply ? 0 : rc;
 }
+static int device_snapshot(Instance *s, uint32_t words[7]) {
+  words[0] = atomic_load(&s->grant);
+  words[1] = atomic_load(&s->state) == ACTIVE && atomic_load(&s->link.ready);
+  uint64_t wet = atomic_load(&s->wet_blocks);
+  words[2] = (uint32_t)wet;
+  words[3] = (uint32_t)(wet >> 32);
+  words[4] = atomic_load(&s->input_rms_bits);
+  words[5] = atomic_load(&s->matched_blocks);
+  words[6] = atomic_load(&s->callbacks);
+  if (words[0] != atomic_load(&s->grant)) return -EAGAIN;
+  return 0;
+}
+
 // Key 0 is an int32 readiness snapshot of this instance. Keep UI polling off
 // the control mutex, since the real-time process callback only tries that lock.
 static int get_parameter(Instance *s, uint32_t size, const void *data,
@@ -393,6 +438,21 @@ static int get_parameter(Instance *s, uint32_t size, const void *data,
     return -EINVAL;
   uint32_t key;
   memcpy(&key, (const char *)data + sizeof(header), sizeof(key));
+  // DeviceEffectProxy can have no patch, or a replacement child with the
+  // same Java id. Return the actual child grant and native observations together.
+  if (key == 2 && s->post) {
+    uint32_t words[7];
+    if (header.vsize < sizeof(words) || *capacity < key_end + sizeof(words)) return -EINVAL;
+    int rc = device_snapshot(s, words);
+    if (rc) return rc;
+    header.status = 0;
+    header.vsize = sizeof(words);
+    memcpy(reply, &header, sizeof(header));
+    memcpy((char *)reply + sizeof(header), &key, sizeof(key));
+    memcpy((char *)reply + key_end, words, sizeof(words));
+    *capacity = key_end + sizeof(words);
+    return 0;
+  }
   const uint32_t count_bytes = 2 * sizeof(uint32_t);
   if (key == 1 &&
       (header.vsize < count_bytes || *capacity < key_end + count_bytes))
@@ -419,6 +479,21 @@ static int command(effect_handle_t h, uint32_t cmd, uint32_t size, void *data,
   if (!h)
     return -EINVAL;
   Instance *s = (Instance *)h;
+  if (cmd == EFFECT_CMD_DUMP && s->post) {
+    int fd;
+    if (!data || size != sizeof(fd)) return -EINVAL;
+    memcpy(&fd, data, sizeof(fd));
+    uint32_t words[7];
+    int rc = device_snapshot(s, words);
+    if (rc) return rc;
+    float rms;
+    memcpy(&rms, words + 4, sizeof(rms));
+    if (capacity) *capacity = 0;
+    return dprintf(fd, "HVS device grant=%u ready=%u wet=%llu inputRms=%.8g "
+                   "matchedBlocks=%u callbacks=%u\n", words[0], words[1],
+                   ((unsigned long long)words[3] << 32) | words[2], rms, words[5], words[6]) < 0
+        ? -errno : 0;
+  }
   if (cmd == EFFECT_CMD_GET_PARAM)
     return get_parameter(s, size, data, capacity, reply);
   pthread_mutex_lock(&s->lock);
@@ -426,25 +501,27 @@ static int command(effect_handle_t h, uint32_t cmd, uint32_t size, void *data,
   pthread_mutex_unlock(&s->lock);
   return rc;
 }
-static int describe(effect_handle_t h, effect_descriptor_t *out) {
-  if (!h || !out)
-    return -EINVAL;
+static int lookup(const effect_uuid_t *uuid, effect_descriptor_t *out) {
+  if (!uuid || !out) return -EINVAL;
+  if (!memcmp(uuid, &device_uuid, sizeof(*uuid))) {
+    *out = descriptor;
+    out->uuid = device_uuid;
+    out->flags = (out->flags & ~EFFECT_FLAG_TYPE_MASK) | EFFECT_FLAG_TYPE_POST_PROC;
+    strcpy(out->name, "sheng Histen HVS headphone device");
+    return 0;
+  }
+  if (memcmp(uuid, &descriptor.uuid, sizeof(*uuid))) return -ENOENT;
   *out = descriptor;
   return 0;
+}
+static int describe(effect_handle_t h, effect_descriptor_t *out) {
+  if (!h) return -EINVAL;
+  return lookup(((Instance *)h)->post ? &device_uuid : &descriptor.uuid, out);
 }
 static struct effect_interface_s ops = {
     .process = process, .command = command, .get_descriptor = describe};
-static int lookup(const effect_uuid_t *uuid, effect_descriptor_t *out) {
-  if (!uuid || !out)
-    return -EINVAL;
-  if (memcmp(uuid, &descriptor.uuid, sizeof(*uuid)))
-    return -ENOENT;
-  *out = descriptor;
-  return 0;
-}
 static int create(const effect_uuid_t *uuid, int32_t session, int32_t io,
                   effect_handle_t *handle) {
-  (void)session;
   (void)io;
   if (!handle)
     return -EINVAL;
@@ -453,6 +530,8 @@ static int create(const effect_uuid_t *uuid, int32_t session, int32_t io,
   int rc = lookup(uuid, &ignored);
   if (rc)
     return rc;
+  bool post = !memcmp(uuid, &device_uuid, sizeof(*uuid));
+  if (post && session != AUDIO_SESSION_DEVICE) return -EINVAL;
   Instance *s = calloc(1, sizeof(*s));
   if (!s)
     return -ENOMEM;
@@ -461,6 +540,11 @@ static int create(const effect_uuid_t *uuid, int32_t session, int32_t io,
     free(s);
     return -rc;
   }
+  s->post = post;
+  atomic_init(&s->grant, 0);
+  atomic_init(&s->input_rms_bits, 0);
+  atomic_init(&s->matched_blocks, 0);
+  atomic_init(&s->callbacks, 0);
   defaults(s);
   atomic_init(&s->wet_blocks, 0);
   atomic_init(&s->state, IDLE);
@@ -468,6 +552,17 @@ static int create(const effect_uuid_t *uuid, int32_t session, int32_t io,
   s->ops = &ops;
   *handle = &s->ops;
   return 0;
+}
+static int create_device(const effect_uuid_t *uuid, int32_t session, int32_t io,
+                         int32_t device_id, effect_handle_t *handle) {
+  // Software device children have no HAL device port. AudioFlinger matches
+  // the patch address, then supplies the actual mask via SET_DEVICE.
+  (void)device_id;
+  if (!handle) return -EINVAL;
+  *handle = NULL;
+  if (session != AUDIO_SESSION_DEVICE || !uuid || memcmp(uuid, &device_uuid, sizeof(*uuid)))
+    return -EINVAL;
+  return create(uuid, session, io, handle);
 }
 static int release(effect_handle_t h) {
   if (!h)
@@ -482,7 +577,8 @@ static int release(effect_handle_t h) {
 __attribute__((visibility(
     "default"))) audio_effect_library_t AUDIO_EFFECT_LIBRARY_INFO_SYM = {
     .tag = AUDIO_EFFECT_LIBRARY_TAG,
-    .version = EFFECT_LIBRARY_API_VERSION_3_0,
+    .version = EFFECT_LIBRARY_API_VERSION_3_1,
+    .create_effect_3_1 = create_device,
     .name = "sheng Histen headphones",
     .implementor = "sheng",
     .create_effect = create,

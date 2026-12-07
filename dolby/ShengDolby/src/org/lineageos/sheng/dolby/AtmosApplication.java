@@ -124,7 +124,7 @@ public final class AtmosApplication extends ContextWrapper {
   private AudioEffect miSound;
   private final RoutedEffect routedEffect;
   private boolean monitoringRoute;
-  private boolean headphonesRegistered, speakerRegistered, histenRegistered, hvsRegistered, viperRegistered;
+  private boolean headphonesRegistered, speakerRegistered, histenRegistered, hvsRegistered, hvsDeviceRegistered, viperRegistered;
   private boolean cureRegistered;
   private ViperCure.Endpoint cureEndpoint;
   private android.media.AudioDeviceAttributes hvsEndpoint;
@@ -162,7 +162,7 @@ public final class AtmosApplication extends ContextWrapper {
     audioServer = null;
     try { routedEffect.serverDied(); }
     catch (RuntimeException error) { Log.w("ShengDolby", "Release after server death", error); }
-    headphonesRegistered = speakerRegistered = histenRegistered = hvsRegistered = viperRegistered = cureRegistered = false;
+    headphonesRegistered = speakerRegistered = histenRegistered = hvsRegistered = hvsDeviceRegistered = viperRegistered = cureRegistered = false;
     oRealityRouteHint = histenRouteHint = boseRouteHint = viperRouteHint = R.string.effect_picker_unavailable;
     if (effect != null) {
       try {
@@ -421,13 +421,16 @@ public final class AtmosApplication extends ContextWrapper {
     spatial.route(); // Also update the earphone shortcut while a different effect is selected.
     int output = mediaOutputType();
     UUID oppo = OReality.forOutput(output);
-    UUID histen = HvsHeadphones.target(output, hvsEndpoint != null, histenRegistered, hvsRegistered);
+    boolean generic = hvsEndpoint != null && hvsEndpoint.getInternalType() == android.media.AudioSystem.DEVICE_OUT_BLUETOOTH_A2DP;
+    UUID histen = HvsHeadphones.target(output, hvsEndpoint != null, histenRegistered,
+        generic ? hvsDeviceRegistered : hvsRegistered);
+    if (generic && histen != null) histen = HvsDevice.UUID_HP;
     boolean oppoAvailable = (OReality.SPEAKER.equals(oppo) && speakerRegistered)
         || (OReality.HEADPHONES.equals(oppo) && headphonesRegistered);
     oRealityRouteHint = oppoAvailable ? 0 : oppo == null && (headphonesRegistered || speakerRegistered)
         ? R.string.effect_picker_speaker : R.string.effect_picker_unavailable;
     histenRouteHint = histen != null ? 0 : output == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-        || output == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || !(histenRegistered || hvsRegistered)
+        || output == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || !(histenRegistered || hvsRegistered || hvsDeviceRegistered)
         ? R.string.effect_picker_unavailable : R.string.effect_picker_speaker;
     updateBoseOffer(output);
     UUID viper = ViperCure.target(output, viperRegistered, cureRegistered, cureEndpoint);
@@ -495,7 +498,7 @@ public final class AtmosApplication extends ContextWrapper {
   }
 
   private void refreshRoutedRegistry() {
-    headphonesRegistered = speakerRegistered = histenRegistered = hvsRegistered = viperRegistered = cureRegistered = false;
+    headphonesRegistered = speakerRegistered = histenRegistered = hvsRegistered = hvsDeviceRegistered = viperRegistered = cureRegistered = false;
     viperRouteHint = R.string.effect_picker_unavailable;
     var descriptors = AudioEffect.queryEffects();
     spatial.registry(descriptors);
@@ -504,6 +507,7 @@ public final class AtmosApplication extends ContextWrapper {
       cureRegistered |= ViperCure.UUID_HP.equals(descriptor.uuid);
       viperRegistered |= RoutedEffect.VIPER_SPEAKER.equals(descriptor.uuid);
       hvsRegistered |= HvsHeadphones.UUID_HP.equals(descriptor.uuid);
+      hvsDeviceRegistered |= HvsDevice.UUID_HP.equals(descriptor.uuid);
       histenRegistered |= RoutedEffect.HISTEN_SPEAKER.equals(descriptor.uuid);
       speakerRegistered |= OReality.SPEAKER.equals(descriptor.uuid);
     }
@@ -974,7 +978,7 @@ public final class AtmosApplication extends ContextWrapper {
     if (workerGeneration != requestGeneration || desiredEffect != EFFECT_HISTEN
         || !old.ready || old.selectedEffect != EFFECT_HISTEN) return;
     try {
-      if (!routedEffect.verified(EFFECT_HISTEN)) {
+      if (!routedEffect.renewDeviceGrant(EFFECT_HISTEN) || !routedEffect.verified(EFFECT_HISTEN)) {
         applyEffect();
         return;
       }
