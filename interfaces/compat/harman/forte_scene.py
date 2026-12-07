@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build an offline selector-6 lookup candidate for specified stock sheng Forte graphs."""
+"""Build scene lookup candidates against the stock sheng Forte calibration."""
 import argparse
 import hashlib
 import struct
@@ -18,10 +18,12 @@ def adapt(data, graph_id=GRAPH):
     return adapt_graphs(data, [graph_id])
 
 
-def adapt_graphs(data, graph_ids):
+def adapt_graphs(data, graph_ids, *, speaker_music=False):
     graphs = tuple(graph_ids)
     if not graphs or len(set(graphs)) != len(graphs):
         raise ValueError('expected one or more distinct graph IDs')
+    if speaker_music and graphs != (GRAPH,):
+        raise ValueError('the EX29 music resource is specific to the internal speaker')
     if hashlib.sha256(data).hexdigest() != STOCK:
         raise ValueError('expected OS3.0.303.0.WNXCNXM stock Forte_acdb_cal.acdb')
     chunks = {}
@@ -32,12 +34,12 @@ def adapt_graphs(data, graph_ids):
         offset += size + 8
 
     for graph_id in graphs:
-        add_scene(chunks, graph_id)
+        add_scene(chunks, graph_id, 7 if speaker_music else 6)
     body = b''.join(name + words(len(chunk)) + chunk for name, chunk in chunks.items())
     return data[:8] + words(len(body)) + body
 
 
-def add_scene(chunks, graph_id):
+def add_scene(chunks, graph_id, selector):
     lookup = chunks[b'MTKT']
     matches = [(index, table) for index, (graph, tag, table) in enumerate(
         struct.iter_unpack('<3I', lookup[4:])) if (graph, tag) == (graph_id, TAG)]
@@ -62,9 +64,9 @@ def add_scene(chunks, graph_id):
     offsets = chunks[b'MTDO']
     new_offsets = len(offsets)
     offsets.extend(words(1, len(pool)))
-    pool.extend(words(4, 6))
+    pool.extend(words(4, selector))
     struct.pack_into('<I', lookup, 4 + 12 * index + 8, len(entries))
-    entries.extend(words(1, count + 1) + rows + words(6, defs[0], new_offsets))
+    entries.extend(words(1, count + 1) + rows + words(selector, defs[0], new_offsets))
 
 
 def main():
@@ -73,8 +75,10 @@ def main():
     parser.add_argument('candidate', type=Path, help='new offline output file')
     parser.add_argument('--graph', type=lambda value: int(value, 0), action='append',
                         help='verified subgraph; repeat for multiple routes (default: speaker)')
+    parser.add_argument('--speaker-music', action='store_true',
+                        help='map selector 7 to the EX29 speaker music scene')
     args = parser.parse_args()
-    result = adapt_graphs(args.stock.read_bytes(), args.graph or [GRAPH])
+    result = adapt_graphs(args.stock.read_bytes(), args.graph or [GRAPH], speaker_music=args.speaker_music)
     with args.candidate.open('xb') as out:
         out.write(result)
 
