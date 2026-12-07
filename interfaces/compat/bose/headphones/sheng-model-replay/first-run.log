@@ -1,0 +1,18 @@
+lib/libdlbdsservice.so: OK
+lib/libdapparamstorage.so: OK
+data/vendor/dolby/dax_sqlite3.db: OK
+odm/etc/dolby/dax-default.xml: OK
+vendor/etc/dolby/dax-default.xml: OK
+linker: Warning: failed to find generated linker configuration from "/linkerconfig/ld.config.txt"
+WARNING: linker: Warning: failed to find generated linker configuration from "/linkerconfig/ld.config.txt"
+libdlbdsservice.so => /lib/libdlbdsservice.so
+libdapparamstorage.so => /lib/libdapparamstorage.so
+linker: Warning: failed to find generated linker configuration from "/linkerconfig/ld.config.txt"
+WARNING: linker: Warning: failed to find generated linker configuration from "/linkerconfig/ld.config.txt"
+active=0 wired_endpoint=1
+profile=9 row=58 selected_ieq_preset_id=2 ieq_amount=7 dialog_enhancer_amount=3 virtual_bass_enable=1 volmax_boost=16 active=0
+profile=10 row=55 selected_ieq_preset_id=3 ieq_amount=9 dialog_enhancer_amount=4 virtual_bass_enable=0 volmax_boost=24 active=0
+sheng setter: Setting virtual-bass-enable is not supported for non-speaker endpoints
+PASS five getter differences; custom headphone row IDs match; active profile 0
+seed SHA-256 1d6112c0423a11f7802061a32321da6ee31a5e777b2ea31c16fd749d6b47d57b
+private database after getters SHA-256 1d6112c0423a11f7802061a32321da6ee31a5e777b2ea31c16fd749d6b47d57b
