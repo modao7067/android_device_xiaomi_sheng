@@ -1,13 +1,27 @@
 """Exercise the shipped ELF and a fresh stock renderer per socket connection."""
 from pathlib import Path
-import re, shutil, array, hashlib, json, os, socket, statistics, struct, subprocess, threading, time
+import sys, re, shutil, array, hashlib, json, os, socket, statistics, struct, subprocess, threading, time
 
+for required in ('HISTEN_REFERENCE', 'HISTEN_ANDROID_SYSTEM', 'HISTEN_BUILD'):
+    if not os.environ.get(required):
+        sys.exit(f'{required} is unset; run via bash verify.sh BUILD')
 out = Path.cwd()
-reports = Path('/mnt/e/XiaomiPad6SProPort6.18-artifacts/reports')
-system = reports / 'oppo-audio-offline-20261206-101657/qemu-root/system'
-stock = out / 'stock'
-if not stock.exists(): shutil.copytree(reports / 'histen-sheng-deploy-20261206-01/package',stock)
-qemu = ['/usr/bin/qemu-aarch64']
+reference = Path(os.environ['HISTEN_REFERENCE'])
+system = Path(os.environ['HISTEN_ANDROID_SYSTEM'])
+stock = reference / 'stock'
+for name in ('render', 'SHA256SUMS'):
+    if not (stock/name).is_file():
+        sys.exit(f'HISTEN_REFERENCE: missing stock renderer input {stock/name}')
+music_file = reference/'music.f32'
+if not music_file.is_file():
+    # An existing verified service run already holds the full fixed input.
+    manifest = reference/'results.json'
+    if manifest.is_file():
+        fixed = json.loads(manifest.read_text()).get('fixed', {})
+        music_file = reference/fixed.get('directory', 'fixed')/'input.f32'
+    if not music_file.is_file():
+        sys.exit(f'HISTEN_REFERENCE: supply {reference}/music.f32 or a verified fixed/input.f32 via results.json')
+qemu = ['qemu-aarch64']
 renderer = qemu + ['-E', 'LD_LIBRARY_PATH=./lib', './render', '--stream']
 run_stock = dict(cwd=stock, user=65534, group=65534, extra_groups=[])
 sockpath = '/dev/socket/sheng_histen'
@@ -22,7 +36,9 @@ for file in (plugin,out/'replay'): shutil.copy2(file,public/file.name)
 if not (public/'system').exists(): (public/'system').symlink_to(system)
 client = qemu + ['-L',str(public),'-E',f'LD_LIBRARY_PATH={system}/lib64', str(system/'bin/linker64'), str(public/'replay'),str(public/plugin.name)]
 subprocess.run(['sha256sum','-c','SHA256SUMS'], cwd=stock, check=True, stdout=(out/'stock-check.log').open('wb'))
-music = (reports/'histen-ca10ede3-offline-20261206-01/bundle/music.f32').read_bytes()
+music = music_file.read_bytes()
+if hashlib.sha256(music).hexdigest() != 'bbd4a4ba9139411420b7d78096f66217ff5fd4df8db5bc2f1468dc72ccba04cc':
+    sys.exit(f'HISTEN_REFERENCE: unexpected stock music SHA-256 in {music_file}')
 
 def packet(sock):
     data=bytearray()
@@ -92,7 +108,7 @@ def floats(data): return array.array('f',data)
 def sha(b): return hashlib.sha256(b).hexdigest()
 record=out/'results.json'
 results=json.loads(record.read_text()) if record.exists() else {}
-for mode in ('period1920','period960','period240','silence','idle-close','absent','headphones','fixed','ragged','alias','cold','fault','overflow'):
+for mode in sys.argv[1:] or ('period1920','period960','period240','silence','idle-close','absent','headphones','fixed','ragged','alias','cold','fault','overflow'):
     if mode in results: continue
     d=out/mode
     while d.exists(): d=d.with_name(d.name+'-retry')

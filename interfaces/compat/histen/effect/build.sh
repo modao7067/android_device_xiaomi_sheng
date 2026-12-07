@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 src=$(cd "$(dirname "$0")" && pwd)
+top=$(realpath -e "${ANDROID_BUILD_TOP:-$src/../../../../../../..}")
+system=$(realpath -m "${HISTEN_ANDROID_SYSTEM:-$src/inputs/android-system}")
+crt=$(realpath -m "${HISTEN_CRTBEGIN:-$src/inputs/crtbegin_dynamic.o}")
+for lib in libc.so libdl.so libm.so; do
+  [[ -f $system/lib64/$lib ]] || { echo "HISTEN_ANDROID_SYSTEM: missing $system/lib64/$lib" >&2; exit 2; }
+done
+[[ -f $crt ]] || { echo "HISTEN_CRTBEGIN: missing AArch64 crtbegin object $crt" >&2; exit 2; }
 cd "$(mktemp -d "$src/out.XXXXXX")"
 export OUT_DIR=$PWD TMPDIR=$PWD
 exec > >(tee build.log) 2>&1
 set -x
-top=${ANDROID_BUILD_TOP:-/root/sheng-pixelos/android}
 tools="$top/prebuilts/clang/host/linux-x86/clang-r584948b/bin"
-reports=/mnt/e/XiaomiPad6SProPort6.18-artifacts/reports
-system="$reports/oppo-audio-offline-20261206-101657/qemu-root/system"
 libc="$top/bionic/libc"
 flags=(--target=aarch64-linux-android35 -nostdlibinc -std=gnu11 -O2 -Wall -Wextra -Werror -fPIC
        -isystem "$libc/include" -isystem "$libc/kernel/uapi/asm-arm64" -isystem "$libc/kernel/uapi" -isystem "$libc/kernel/android/uapi"
@@ -21,7 +25,6 @@ readelf -d "$plugin"
 sha256sum "$plugin" > SHA256SUMS
 cat SHA256SUMS
 if [[ -f "$src/replay.c" ]]; then
-  crt="$top/out-sheng-pixel-final-20261205-r2/soong/.intermediates/bionic/libc/crtbegin_dynamic/android_arm64_armv8-2a-dotprod_kryo/crtbegin_dynamic.o"
   "$tools/clang" "${flags[@]}" -pie "${link[@]}" "$crt" "$src/replay.c" -ldl -lc -o replay
 fi
 # Test-only DSO; never install or include it in the candidate mount.

@@ -100,6 +100,44 @@ static void check_wire(effect_handle_t h) {
          -EINVAL);
   assert(!ready(h));
 }
+static effect_config_t get_config(effect_handle_t h) {
+  effect_config_t cfg;
+  uint32_t cap = sizeof(cfg);
+  assert(!(*h)->command(h, EFFECT_CMD_GET_CONFIG, 0, NULL, &cap, &cfg));
+  assert(cap == sizeof(cfg));
+  return cfg;
+}
+static int set_config_status(effect_handle_t h, const effect_config_t *cfg) {
+  uint32_t cap = sizeof(int32_t);
+  int32_t status = -999;
+  assert(!(*h)->command(h, EFFECT_CMD_SET_CONFIG, sizeof(*cfg),
+                        (void *)cfg, &cap, &status));
+  assert(cap == sizeof(status));
+  return status;
+}
+static void malformed_live_config(effect_handle_t h) {
+  effect_config_t before = get_config(h);
+  uint64_t count = wet_count(h);
+  assert(ready(h) && count > 0);
+  for (int i = 0; i < 7; ++i) {
+    effect_config_t bad = before;
+    // This valid input edit must also roll back when output validation fails.
+    bad.inputCfg.buffer.frameCount = 17;
+    switch (i) {
+      case 0: bad.outputCfg.format = AUDIO_FORMAT_PCM_16_BIT; break;
+      case 1: bad.outputCfg.samplingRate = 44100; break;
+      case 2: bad.outputCfg.channels = AUDIO_CHANNEL_OUT_MONO; break;
+      case 3: bad.outputCfg.accessMode = EFFECT_BUFFER_ACCESS_READ; break;
+      case 4: bad.outputCfg.mask |= 0x8000; break;
+      case 5: bad.outputCfg.buffer.raw = (void *)(uintptr_t)1; break;
+      case 6: bad.outputCfg.buffer.frameCount = SIZE_MAX; break;
+    }
+    assert(set_config_status(h, &bad) == -EINVAL);
+    effect_config_t after = get_config(h);
+    assert(!memcmp(&before, &after, sizeof(before)));
+    assert(ready(h) && wet_count(h) == count);
+  }
+}
 static void marker(const char *name) {
   FILE *f = fopen(name, "w");
   assert(f && !fclose(f));
@@ -138,6 +176,18 @@ static void idle_disconnect(effect_handle_t h, audio_effect_library_t *lib) {
   cmd(h, EFFECT_CMD_DISABLE, 0, NULL);
   assert(!lib->release_effect(second));
 }
+// Observe existing mappings only. RTLD_NOLOAD never pulls a library in.
+static void check_direct_mapping(bool expected) {
+  const char *names[] = {"libsheng_histen_direct.so", "libhisten_z.so"};
+  for (size_t i = 0; i < sizeof(names) / sizeof(*names); ++i) {
+    void *handle = dlopen(names[i], RTLD_NOW | RTLD_NOLOAD);
+    fprintf(stderr, "mapped %s=%d\n", names[i], !!handle);
+    assert(!!handle == expected);
+    if (handle)
+      assert(!dlclose(handle));
+  }
+}
+
 int main(int argc, char **argv) {
   assert(argc == 4 && getuid() == 65534 && geteuid() == 65534);
   const char *mode = argv[3];
@@ -174,13 +224,15 @@ int main(int argc, char **argv) {
   effect_config_t cfg;
   uint32_t cap = sizeof(cfg);
   assert(!(*h)->command(h, EFFECT_CMD_GET_CONFIG, 0, NULL, &cap, &cfg));
-  cfg.outputCfg.accessMode =
-      add ? EFFECT_BUFFER_ACCESS_ACCUMULATE : EFFECT_BUFFER_ACCESS_WRITE;
+  cfg.outputCfg.accessMode = EFFECT_BUFFER_ACCESS_WRITE;
   cmd(h, EFFECT_CMD_SET_CONFIG, sizeof(cfg), &cfg);
   assert(!(*h)->command(h, EFFECT_CMD_RESET, 0, NULL, NULL, NULL));
   FILE *input = fopen(argv[2], "rb"), *output = fopen("output.f32", "wb"),
        *timing = fopen("callbacks.csv", "w");
   assert(input && output && timing);
+  bool check_late = getenv("HISTEN_CHECK_LATE") != NULL;
+  if (check_late)
+    check_direct_mapping(false);
   long long start = ns();
   cmd(h, EFFECT_CMD_ENABLE, 0, NULL);
   fprintf(stderr, "enable_ns=%lld\n", ns() - start);
@@ -188,6 +240,18 @@ int main(int argc, char **argv) {
     await_value(h, 1);
   else if (!strcmp(mode, "fixed") || ragged || overload)
     usleep(850000);
+  bool test_config = (paced && quantum == 1920) || add;
+  if (test_config) {
+    assert(ready(h));
+    // AudioFlinger repeats SET_CONFIG after enabling, before first process.
+    cfg.inputCfg.buffer.frameCount = cfg.outputCfg.buffer.frameCount = quantum;
+    cfg.outputCfg.accessMode = add ? EFFECT_BUFFER_ACCESS_ACCUMULATE : EFFECT_BUFFER_ACCESS_WRITE;
+    assert(!set_config_status(h, &cfg));
+    assert(!set_config_status(h, &cfg));
+    assert(ready(h) && !wet_count(h));
+  }
+  if (check_late)
+    check_direct_mapping(true);
   const size_t lengths[] = {1, 479, 37, 95, 661, 167};
   float in[3840], out[3840];
   FILE *counts = fopen("counts.csv", "w");
@@ -196,6 +260,7 @@ int main(int argc, char **argv) {
   long long origin = ns();
   int last_ready = -1;
   size_t index = 0, position = 0;
+  bool tested_live = false;
   for (int drain = 0; drain <= 1; ++drain) {
     size_t todo = quantum >= 960 ? quantum + 960 : 960;
     for (;;) {
@@ -218,9 +283,32 @@ int main(int argc, char **argv) {
       if (value != last_ready)
         fprintf(stderr, "ready=%d at_frame=%zu\n", value, position);
       last_ready = value;
+      bool use_configured = test_config && !tested_live && previous && !drain;
+      if (use_configured) {
+        effect_config_t next = cfg;
+        next.inputCfg.buffer = a;
+        next.outputCfg.buffer = b;
+        if (!add) {
+          // Live WRITE -> ACCUMULATE on a separate zeroed destination. The
+          // ragged alias case also checks the nonzero in-place accumulation.
+          memset(out, 0, n * 2 * sizeof(float));
+          b.f32 = out;
+          next.outputCfg.buffer = b;
+          next.outputCfg.accessMode = EFFECT_BUFFER_ACCESS_ACCUMULATE;
+        }
+        assert(!set_config_status(h, &next));
+        malformed_live_config(h);
+        assert(wet_count(h) == previous);
+        fprintf(stderr, "live_reconfig frame=%zu frames=%zu wet=%llu\n",
+                position, n, (unsigned long long)previous);
+      }
       long long t = ns();
-      assert(!(*h)->process(h, &a, &b));
+      assert(!(*h)->process(h, use_configured ? NULL : &a, use_configured ? NULL : &b));
       fprintf(timing, "%zu,%zu,%lld\n", position, n, ns() - t);
+      if (use_configured) {
+        assert(!set_config_status(h, &cfg));
+        tested_live = true;
+      }
       uint64_t actual = wet_count(h);
       assert(actual >= previous);
       previous = actual;
@@ -248,6 +336,7 @@ int main(int argc, char **argv) {
         break;
     }
   }
+  assert(!test_config || tested_live);
   assert((*h)->process(h, NULL, NULL) == -ENODATA);
   assert(wet_count(h) == previous);
   if (paced) {
@@ -261,6 +350,10 @@ int main(int argc, char **argv) {
       cmd(h, EFFECT_CMD_SET_DEVICE, 4, &hp);
     }
     assert(!wet_count(h));
+    if (check_late && quantum == 1920) {
+      await_value(h, 1);
+      check_direct_mapping(true);
+    }
   }
   assert(!fclose(counts));
   assert(!lib->release_effect(h));

@@ -8,16 +8,25 @@ fma.argtypes = [f32,f32,f32]
 fma.restype = f32
 out = Path(sys.argv[1])
 results = {}
-for mode in ('period1920','period960','period240','silence','fixed','cold','ragged','alias','fault','overflow'):
-    case=out/json.loads((out/'results.json').read_text())[mode].get('directory',mode)
+# A direct replay has no socket capture. Supply the independently verified
+# stock transcript for the same input to audit late/dry/wet transitions.
+reference = Path(sys.argv[3]) if len(sys.argv) > 3 else None
+for mode in ([sys.argv[2]] if len(sys.argv) > 2 else ('period1920','period960','period240','silence','fixed','cold','ragged','alias','fault','overflow')):
+    case=out/mode if reference else out/json.loads((out/'results.json').read_text())[mode].get('directory',mode)
     pcm=(case/'input.f32').read_bytes()
     padded=pcm+bytes((-len(pcm))%1920)
     table={}
-    for tx in case.glob('tx-*.pcm'):
+    transcript = case
+    if reference:
+        index = reference/'results.json'
+        directory = json.loads(index.read_text()).get(mode, {}).get('directory', mode) if index.is_file() else mode
+        transcript = reference/directory
+    if reference: assert pcm == (transcript/'input.f32').read_bytes()
+    for tx in transcript.glob('tx-*.pcm'):
         sent=tx.read_bytes()[1920:]
         if not sent: continue
         start=padded.index(sent)//1920
-        rx=(case/tx.name.replace('tx-','rx-')).read_bytes()[1920:]
+        rx=(transcript/tx.name.replace('tx-','rx-')).read_bytes()[1920:]
         table.update({start+i//1920:rx[i:i+1920] for i in range(0,len(sent),1920)})
     delay={'period1920':12,'period960':8}.get(mode,4)
     dry=pcm+bytes(delay*1920)
@@ -57,4 +66,7 @@ for mode in ('period1920','period960','period240','silence','fixed','cold','ragg
         assert count==checkpoints[(pos+n)//240],(mode,pos,count,checkpoints[(pos+n)//240])
     results[mode]=dict(counter=counts[3],fully_wet=counts[0],current_dry=counts[1],crossfade=counts[2],checked_floats=len(actual)//4,unexplained_samples=0)
 print(json.dumps(results,indent=2))
-(out/'mix-results.json').write_text(json.dumps(results,indent=2)+'\n')
+report = out/'mix-results.json'
+if len(sys.argv) > 2 and report.exists():
+    results = {**json.loads(report.read_text()), **results}
+report.write_text(json.dumps(results,indent=2)+'\n')
