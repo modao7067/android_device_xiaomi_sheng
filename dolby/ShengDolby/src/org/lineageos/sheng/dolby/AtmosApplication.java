@@ -201,9 +201,12 @@ public final class AtmosApplication extends ContextWrapper {
     desiredBoseProgram = preferences.getInt("bose.program", 0);
     if (!BoseClassic.valid(desiredBoseProgram)) desiredBoseProgram = 0;
     verifiedBoseProgram = desiredBoseProgram;
-    int legacy = preferences.getBoolean("enabled", true) ? EFFECT_DOLBY : EFFECT_OFF;
-    committedEffect = preferences.getInt("selected_effect", legacy);
-    if (!supported(committedEffect)) committedEffect = legacy;
+    int defaultEffect = EFFECT_HISTEN;
+    if (preferences.contains("enabled")) {
+      defaultEffect = preferences.getBoolean("enabled", true) ? EFFECT_DOLBY : EFFECT_OFF;
+    }
+    committedEffect = preferences.getInt("selected_effect", defaultEffect);
+    if (!supported(committedEffect)) committedEffect = defaultEffect;
     desiredEffect = committedEffect;
     desiredProfile = preferences.getInt("profile", -1);
     HandlerThread thread = new HandlerThread("ShengAtmos");
