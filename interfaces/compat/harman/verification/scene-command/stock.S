@@ -17,6 +17,8 @@ body constants, 0x7000, 0x9570
 body command, 0xb9b8, 0xcec8
 body values_ctor, 0x137cc, 0x1381c
 body init_cache, 0x13d78, 0x142bc
+body set_enabled, 0x15b54, 0x15c1c
+body module_enabled, 0x16288, 0x16604
 body build_ckv, 0x16604, 0x166f0
 body queue_param, 0x167f4, 0x16a48
 body apply_param, 0x16cac, 0x17574
@@ -28,6 +30,7 @@ binding 0x1d000, ignored
 binding 0x1d078, abort
 binding 0x1d090, free
 binding 0x1d0c0, ignored
+binding 0x1d0f0, set_enabled
 binding 0x1d1f8, queue_param
 binding 0x1d210, calloc
 binding 0x1d4b0, malloc
@@ -39,6 +42,7 @@ binding 0x1d870, vector_add
 binding 0x1d888, ignored
 binding 0x1d8a0, ignored
 binding 0x1d8b8, ignored
+binding 0x1d8d0, module_enabled
 binding 0x1d8e8, set_property
 binding 0x1d918, vector_find
 binding 0x1d978, ignored // saveParam: persistent preferences are external to this replay

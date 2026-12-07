@@ -97,6 +97,7 @@ int mixer_write(void *ctl, const u32 *data, size_t len) {
            data[0], data[1], data[2], data[3]);
     return live_rc;
 }
+static int session_switch(void *session) { assert(session == driver); return 0; }
 static int live(void *session, const struct config *c, const struct descriptor *d) {
     assert(session == driver);
     u32 type = pal_stream_type(c->flags);
@@ -149,6 +150,21 @@ int main(int argc, char **argv) {
     *(int (**)(void *, const struct config *, const struct descriptor *))(driver + 96) = store;
     init_cache(driver);
     assert(set_device(driver, route) == 0 && *(u32 *)driver == route);
+    if (argc == 6 && strcmp(argv[5], "power") == 0) {
+        assert(route == 2);
+        *(int (**)(void *))(driver + 48) = session_switch;
+        *(int (**)(void *))(driver + 56) = session_switch;
+        // Begin disabled, then exercise public ENABLE, DISABLE and ENABLE again.
+        const u32 commands[] = {3, 4, 3};
+        for (size_t i = 0; i < sizeof(commands)/sizeof(commands[0]); i++) {
+            int reply = -1;
+            u32 reply_size = sizeof(reply);
+            printf("power %u\n", commands[i]);
+            assert(command(effect, commands[i], 0, NULL, &reply_size, &reply) == 0 && reply == 0);
+            assert(driver[16] == (commands[i] == 3));
+        }
+        return 0;
+    }
     send_scene(6, argc == 6 ? strtoul(argv[5], NULL, 0) : 0);
     send_scene(6, 0);
     send_scene(4, 0);

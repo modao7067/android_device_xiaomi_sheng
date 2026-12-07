@@ -142,6 +142,16 @@ def main():
     subprocess.run(['aarch64-linux-gnu-gcc', '-Wall', '-Wextra', '-Werror', '-static', '-O2',
                     '-fno-strict-aliasing', HERE/'host.c', HERE/'stock.S', HERE/'pal.S', '-o', 'probe'], cwd=work, check=True)
     odm = android/'vendor/xiaomi/sheng/proprietary/odm/etc'
+    # Preserve the ordinary command trace identity used by gef-dispatch/verify.py.
+    power = subprocess.check_output(['qemu-aarch64','./probe','2','1','0','0','power'],cwd=work,text=True)
+    lines = power.splitlines()
+    assert [s for s in lines if s.startswith('power ')] == ['power 3','power 4','power 3']
+    assert [s for s in lines if s.startswith('mixer ')] == [
+        f'mixer 1 {0xc0001001} 1 {0x10000} {v}' for v in (1,0,1)]
+    assert [s for s in lines if s.startswith('store ')] == [
+        f'store 2 {flag} 0 1 0 24 0 {0xc0001001} 0 8 {0x1000a101} {v}'
+        for v in (1,0,1) for flag in (1,0x40000)]
+    (work/'speaker-power.log').write_text(power)
     routes = audit(odm, 'CODEC_TYPE_LHDC')
     forte = (odm/'acdbdata/Forte/Forte_acdb_cal.acdb').read_bytes()
     stock = Forte(forte).scenes()

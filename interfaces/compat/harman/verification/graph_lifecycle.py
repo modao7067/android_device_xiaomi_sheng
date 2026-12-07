@@ -84,7 +84,7 @@ def image(tmp,fw,globals_,runtime,code,data):
     return sp.check_output(['qemu-hexagon','./probe'],cwd=tmp,timeout=90)
 
 
-def run(tmp, rate, blobs, jobs):
+def run(tmp, rate, blobs, jobs, *, recovery=None):
     fw,g,rt,stock,thyme = blobs
     files = fixtures(stock,thyme)
     asm = ['.global _start','_start:','r29 = add(r29,#-16)','r28 = ##results']
@@ -105,7 +105,26 @@ def run(tmp, rate, blobs, jobs):
         (tmp/name).write_bytes(b)
         data.extend([f'file_{name}: .word {len(b)}',f'.incbin "{name}"','.balign 8'])
     emit('r0 = #0'); call(0xb06ee8d0)
+    # Recovery runs use the complete in-place speaker CAPI. Stage inputs are immutable.
+    if recovery is not None:
+        data += ['.balign 8', 'format_only: .word 1,property',
+                 'io_buf: .word '+','.join(f'out+{8192*i},8192,8192' for i in range(4)),
+                 'io_stream: .word 0,0,0,0,io_buf,4', 'io_port: .word io_stream']
+
+    def checked_capi(entry, *args):
+        emit('r0 = ##capi', *args)
+        call(entry)
+        emit('p0 = cmp.eq(r0,#0)', 'if (!p0) jump overflow')
+
     def process(frames, inp):
+        if recovery is not None:
+            assert frames == 2048
+            for i in range(4):
+                emit(f'r0 = ##out+{8192*i}', f'r1 = ##{inp}', f'r1 = memw(r1+#{4*i})', 'r2 = ##8192')
+                call(0xb0040520)  # copy the input into the in-place plane
+                emit('r0 = ##io_buf', 'r1 = ##8192', f'memw(r0+#{12*i+4}) = r1')
+            checked_capi(0xb048e79c, 'r1 = ##io_port', 'r2 = ##io_port')
+            return
         emit('r0 = ##capi','r0 = memw(r0+#28)',f'r1 = ##{inp}','r2 = ##outptr',f'r3 = ##{frames}','r4 = #31'); call(0xb06ee1e4)
     def set_param(pid,value):
         emit('r0 = ##value',f'memw(r0+#0) = #{value}','r0 = ##capi',f'r1 = ##{pid}',
@@ -116,10 +135,27 @@ def run(tmp, rate, blobs, jobs):
         emit('r0 = ##backing',f'r1 = ##file_{name}','memw(r0+#0) = r1')
         if evict:
             set_param(0x1000a127,1)
-        emit('r0 = ##capi','r1 = ##properties'); call(0xb048df50)
-        emit('p0 = cmp.eq(r0,#0)','if (!p0) jump overflow')
+        if recovery is not None and not labels:
+            checked_capi(0xb048de38, 'r1 = ##properties')
+        else:
+            checked_capi(0xb048df50, 'r1 = ##properties')
         set_param(0x1000a101,1)
         for stage,scene in stages:
+            if recovery is not None:
+                for action in recovery.get(stage, ()):
+                    if action == 'off':
+                        set_param(0x1000a101, 0)
+                    elif action == 'on':
+                        set_param(0x1000a101, 1)
+                    elif action == 'settle':
+                        for _ in range(12): process(2048, 'zeros')
+                    elif action == 'media_format':
+                        checked_capi(0xb048df50, 'r1 = ##format_only')
+                    elif action == 'reopen':
+                        checked_capi(0xb048ecd8)
+                        checked_capi(0xb048de38, 'r1 = ##properties')
+                    else:
+                        raise ValueError(f'unknown CAPI lifecycle action: {action}')
             if scene is not None:
                 set_param(0x1000a109,scene)
             # Settle with real process blocks. The wrapper's idle optimization
