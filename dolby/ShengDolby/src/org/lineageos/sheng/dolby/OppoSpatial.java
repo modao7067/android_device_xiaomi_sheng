@@ -28,8 +28,9 @@ final class OppoSpatial {
     private final AudioManager audio;
     private final Context context;
     private final Handler worker;
-    private final Runnable enrollmentChanged;
-    private String lastOwnedKey;
+    private final BoseOfferRefresh boseOffers;
+    private OppoSpatialStatus sampledRenderer;
+    private int sampledMode;
     private final AudioAttributes media;
 
     private final Runnable poll = this::observe;
@@ -49,8 +50,8 @@ final class OppoSpatial {
 
     volatile String summary = "";
 
-    OppoSpatial(Context context, Handler worker, AudioAttributes media, SharedPreferences prefs, Runnable enrollmentChanged) {
-        this.enrollmentChanged = enrollmentChanged;
+    OppoSpatial(Context context, Handler worker, AudioAttributes media, SharedPreferences prefs, BoseOfferRefresh boseOffers) {
+        this.boseOffers = boseOffers;
         this.context = context;
         this.worker = worker;
         this.media = media;
@@ -134,6 +135,20 @@ final class OppoSpatial {
         return renderCanExit(selectedKey, false) ? selectedKey : null;
     }
 
+    // Positive evidence for the picker explanation only. Never claims a membership or writes DRY.
+    boolean hasActiveSystemMember(int port) {
+        if (hint != 0 || !selected || endpoint == null || selectedKey == null || !selectedKey.equals(requestKey)
+                || port != BoseHeadphones.port(endpoint.getType()) || !stillRouted()
+                || !spatializer.isEnabled() || !spatializer.isAvailable()
+                || !headphones.isUnownedEnabledMember(endpoint)) return false;
+        int io = spatializer.getOutput();
+        if (io <= 0) return false;
+        var status = readStatus(spatializer, io);
+        return status.device == endpoint.getInternalType() && headphones.ownsWet(selectedKey, status.instance)
+                && headphones.mode(status.instance) == SpatialHeadphones.TUNED
+                && spatializer.getOutput() == io && stillRouted();
+    }
+
     private boolean renderCanExit(String key, boolean requireDry) {
         int io = spatializer.getOutput();
         if (io <= 0) return !headphones.hasWetReceipt();
@@ -153,12 +168,11 @@ final class OppoSpatial {
 
     boolean headphoneCleanupPending() { return headphones.hasWork(); }
 
-    private void publishEnrollment() {
-        String key = selected && endpoint != null && headphones.ownsMember(endpoint) ? selectedKey : null;
-        if (!java.util.Objects.equals(lastOwnedKey, key)) {
-            lastOwnedKey = key;
-            enrollmentChanged.run();
-        }
+    private void publishBoseSample() {
+        boseOffers.sample(selected ? new BoseOfferRefresh.Sample(requestKey,
+                endpoint != null && headphones.ownsMember(endpoint), summary,
+                sampledRenderer == null ? 0 : sampledRenderer.io,
+                sampledRenderer == null ? 0 : sampledRenderer.instance, sampledMode) : null);
     }
 
     void select() {
@@ -175,7 +189,7 @@ final class OppoSpatial {
         worker.removeCallbacks(poll);
         release();
         summary = "";
-        publishEnrollment();
+        publishBoseSample();
     }
 
     private void release() {
@@ -268,6 +282,8 @@ final class OppoSpatial {
             return context.getString(R.string.spatial_attach);
         }
         int mode = headphones.mode(s.instance);
+        sampledRenderer = s;
+        sampledMode = mode;
         if (mode == SpatialHeadphones.UNKNOWN || !headphones.binaural() || s.unsupportedCap()) {
             release();
             return context.getString(R.string.effect_picker_unavailable, context.getString(R.string.spatial_title));
@@ -300,6 +316,8 @@ final class OppoSpatial {
     private void observe() {
         worker.removeCallbacks(poll);
         if (!selected) return;
+        sampledRenderer = null;
+        sampledMode = SpatialHeadphones.UNKNOWN;
         String message;
         try { message = sample(); }
         catch (RuntimeException error) {
@@ -312,7 +330,7 @@ final class OppoSpatial {
             lastObservation = message;
         }
         summary = message;
-        publishEnrollment();
+        publishBoseSample();
         worker.postDelayed(poll, appliedOutput == null ? 2000 : 750);
     }
 }

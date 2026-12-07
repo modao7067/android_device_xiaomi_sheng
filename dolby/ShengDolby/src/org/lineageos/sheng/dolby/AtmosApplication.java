@@ -106,6 +106,7 @@ public final class AtmosApplication extends ContextWrapper {
   private volatile long requestGeneration;
   private long workerGeneration;
   private final OppoSpatial spatial;
+  private final BoseOfferRefresh boseOffers;
   private final BoseClassic bose;
   private final BoseHeadphones boseHeadphones;
   private int desiredBosePort;
@@ -199,7 +200,8 @@ public final class AtmosApplication extends ContextWrapper {
     HandlerThread thread = new HandlerThread("ShengAtmos");
     thread.start();
     worker = new Handler(thread.getLooper());
-    spatial = new OppoSpatial(this, worker, MEDIA, preferences, () -> updateBoseOffer(mediaOutputType()));
+    boseOffers = new BoseOfferRefresh(worker::post, this::refreshBoseOffer);
+    spatial = new OppoSpatial(this, worker, MEDIA, preferences, boseOffers);
     routedEffect = new RoutedEffect(this::availableImplementation, () -> hvsEndpoint, () -> cureEndpoint,
         key -> {
           int strength = preferences.getInt(key, ViperCure.DEFAULT);
@@ -253,10 +255,10 @@ public final class AtmosApplication extends ContextWrapper {
         getSystemService(AudioManager.class).getSpatializer().addOnSpatializerStateChangedListener(worker::post,
             new android.media.Spatializer.OnSpatializerStateChangedListener() {
               @Override public void onSpatializerEnabledChanged(android.media.Spatializer s, boolean enabled) {
-                updateBoseOffer(mediaOutputType());
+                requestBoseOfferRefresh();
               }
               @Override public void onSpatializerAvailableChanged(android.media.Spatializer s, boolean available) {
-                updateBoseOffer(mediaOutputType());
+                requestBoseOfferRefresh();
               }
             });
       } catch (RuntimeException unavailable) { Log.w("ShengDolby", "Spatializer state listener", unavailable); }
@@ -436,17 +438,37 @@ public final class AtmosApplication extends ContextWrapper {
     return mode == EFFECT_OREALITY && oppoAvailable ? oppo : null;
   }
 
+  void requestBoseOfferRefresh() { boseOffers.request(); }
+
+  private void refreshBoseOffer() {
+    try {
+      spatial.route();
+      updateBoseOffer(mediaOutputType());
+    } catch (RuntimeException unavailable) {
+      offeredBoseExit = null;
+      boseRouteHint = R.string.effect_picker_unavailable;
+      Log.w("ShengDolby", "Unable to read Bose picker state", unavailable);
+    }
+  }
+
   private void updateBoseOffer(int output) {
     String key = null;
     int port = bosePort(output);
-    if (desiredEffect == EFFECT_OREALITY && BoseHeadphones.port(output) > 0 && effect != null && effect.hasControl()) {
+    int hint = R.string.effect_picker_unavailable;
+    int candidate = BoseHeadphones.port(output);
+    if (desiredEffect == EFFECT_OREALITY && candidate > 0 && effect != null && effect.hasControl()) {
       try {
         key = spatial.boseExitEndpoint();
-        if (key != null && !BoseHeadphones.available(effect, BoseHeadphones.port(output), true)) key = null;
+        if (key != null) {
+          if (!BoseHeadphones.available(effect, candidate, true)) key = null;
+        } else if (port < 0 && spatial.hasActiveSystemMember(candidate)
+            && BoseHeadphones.available(effect, candidate, true)) {
+          hint = R.string.bose_picker_system_spatial;
+        }
       } catch (RuntimeException unavailable) { key = null; }
     }
     offeredBoseExit = key;
-    boseRouteHint = port >= 0 || key != null ? 0 : R.string.effect_picker_unavailable;
+    boseRouteHint = port >= 0 || key != null ? 0 : hint;
   }
 
   private int bosePort(int output) {

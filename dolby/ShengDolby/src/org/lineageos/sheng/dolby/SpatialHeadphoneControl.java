@@ -69,6 +69,11 @@ final class SpatialHeadphoneControl implements SpatialHeadphones.RenderControl {
         };
     }
 
+    boolean isUnownedEnabledMember(AudioDeviceAttributes d) {
+        return !prefs.contains(MEMBER_TYPE) && !prefs.contains(MEMBER_ADDR)
+                && membership(d) == SpatialHeadphones.ON;
+    }
+
     boolean ownsMember(AudioDeviceAttributes d) {
         return SpatialHeadphones.sameEndpoint(d.getInternalType(), d.getAddress(),
                 prefs.getInt(MEMBER_TYPE, 0), prefs.getString(MEMBER_ADDR, ""));

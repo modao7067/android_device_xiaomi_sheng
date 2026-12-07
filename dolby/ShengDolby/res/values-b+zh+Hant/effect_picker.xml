@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="effect_picker_label">音效</string>
+    <string name="bose_picker_system_spatial">%1$s · 此耳機的系統空間音訊仍開啟</string>
     <string name="effect_picker_unavailable">%1$s · 暫不可用</string>
     <string name="dolby_tone">杜比音色</string>
     <string name="effect_picker_next">›</string>

@@ -232,7 +232,7 @@ public final class AtmosActivity extends Activity {
         LinearLayout content = settingsGroup(scroll);
         LinearLayout power = section(content);
         effectValue = text(R.string.waiting, 14, false);
-        detailRow(power, text(R.string.effect_picker_label, 17, true), effectValue, this::showEffects);
+        detailRow(power, text(R.string.effect_picker_label, 17, true), effectValue, this::openEffectPicker);
         drawSelection(MiSoundAudition.UNKNOWN);
         listenStatus = text(R.string.waiting, 14, false);
         listenStatus.setPaddingRelative(dp(20), 0, dp(20), dp(12));
@@ -439,6 +439,11 @@ public final class AtmosActivity extends Activity {
         checkedEffect = selected;
         effectValue.setText(selected >= 0 && selected < EFFECT_TITLES.length
                 ? EFFECT_TITLES[selected] : R.string.waiting);
+    }
+
+    private void openEffectPicker() {
+        controller.requestBoseOfferRefresh();
+        showEffects();
     }
 
     private void showEffects() {

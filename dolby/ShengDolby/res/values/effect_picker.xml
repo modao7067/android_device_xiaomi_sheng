@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="effect_picker_label">Sound effect</string>
+    <string name="bose_picker_system_spatial">%1$s · System spatial audio is still on for these headphones</string>
     <string name="effect_picker_unavailable">%1$s · Unavailable</string>
     <string name="dolby_tone">Dolby tone</string>
     <string name="effect_picker_next">›</string>
