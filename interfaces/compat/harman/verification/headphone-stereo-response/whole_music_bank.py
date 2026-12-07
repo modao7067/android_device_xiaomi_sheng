@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import wave
 
-from verify import BLOCK, FRAMES, checked, digest, phrase, sheng_host, sheng_run
+from verify import BLOCK, FRAMES, checked, digest, phrase, sheng_host, sheng_run, thyme_run
 
 
 def reference_pcm(row, directory):
@@ -64,6 +64,12 @@ def main():
         fw[2] = fw[2][:at] + bytes.fromhex('00c09f52') + fw[2][at+4:]
         result = {}
         inputs = phrase()
+        # MiSound4 0xb08ad800 selects the 32-bit conversion pair at +0x20/+0x28.
+        # Its constructor sets these to float(2**-27) and 0x07ffffff.
+        donor_input = array('i', (sample >> 4 for sample in array('i', inputs)))
+        donor_pcm, _ = thyme_run(args.legacy_probes.resolve(), tmp/'reference', donor_input.tobytes(), False)
+        reference = array('i', (sample * 16 for sample in array('i', donor_pcm))).tobytes()
+        result['reference'] = dict(input_q=27, comparison_q=31, sha256=digest(reference))
         for name, key in [('sheng', 'sheng/odm/etc/audio/misound_res_headphone.bin'),
                           ('thyme', 'thyme/lib/rfsa/adsp/misound_res_headphone.bin')]:
             bank = host.pinned(host.ROOT/key, host.HP[key])
@@ -75,7 +81,10 @@ def main():
                 assert pcm == reference_pcm(rows['sheng-steady'], evidence)
             result[name] = dict(bank_sha256=digest(bank), pcm_sha256=digest(pcm),
                                 final_nodes={n['tag']: bool(n['enabled']) for n in nodes if n['processor'] != '0x0'},
-                                against_thyme=alignment(pcm, reference_pcm(rows['thyme-steady'], evidence)))
+                                against_thyme=alignment(pcm, reference),
+                                max_error_per_phrase=[max(abs(x-y) for x,y in zip(
+                                    array('i', pcm[i:i+8*FRAMES]), array('i', reference[i:i+8*FRAMES])))
+                                    for i in range(0, len(pcm), 8*FRAMES)])
         print(json.dumps(result, indent=2))
 
 
