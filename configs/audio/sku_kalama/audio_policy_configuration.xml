@@ -404,8 +404,8 @@
         <!-- Remote Submix Audio HAL -->
         <xi:include href="/vendor/etc/r_submix_audio_policy_configuration.xml"/>
 
-        <!-- LHDC v5 is software-encoded by Bluetooth. The primary DSP path has
-             no LHDC encoder; expose the software PCM transport and hearing aid. -->
+        <!-- LHDCv5 uses the Bluetooth software PCM path on sheng. The stock PAL
+             configuration registers a separate LHDC encoder without a version. -->
         <xi:include href="/vendor/etc/bluetooth_qti_audio_policy_configuration.xml"/>
 
     </modules>
