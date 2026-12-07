@@ -1,0 +1,456 @@
+{
+  "sample_rate": 48000,
+  "channels": 2,
+  "frames_per_phase": 49152,
+  "block_frames": 2048,
+  "stimulus": "Four-note synthetic stereo music phrase, repeated without gaps or normalization. One fresh process per run. SET once at each boundary in cycle runs; steady runs SET music only once.",
+  "dsp_scene_requests": [
+    1,
+    6,
+    1
+  ],
+  "prior_donor_cycle_commit": "0e627b380e433f19a00023b8ee5d5a16cbe01875",
+  "inputs": {
+    "sheng/odm/etc/audio/misound_res_headphone.bin": "5790b53a623e9bbca874795d5a62e2feada3a25cd22ecdcf4235f7eb64b426aa",
+    "thyme/lib/rfsa/adsp/misound_res_headphone.bin": "6b1f62d0672d6e888dafca1b29a8c86fcd2a3d1eae559f0f3ab665f2d5884373",
+    "sheng/pil/adsp.b42": "0668320a7625774bc98971848eb2b6a93fd4b1f749287bb91be71f31ffe8872e",
+    "sheng/pil/adsp.b43": "b344ce90aad6f03a7c2684f0c9c361d596cec79dba6a5cccf717bde448945261",
+    "sheng/pil/adsp.b50": "b323dd7b449661b84574b333e816df4a07dfee35d590a627e555f24c6fd6a683"
+  },
+  "candidate": {
+    "donor_offset": 83120,
+    "inserted_at": 1844,
+    "bytes": 820,
+    "sha256": "052cd125b58af809615a3bd27d9a9c0ca006d9f242154351d4d30ea012493709",
+    "candidate_sha256": "cbd9c3115d2e7b3b2b405b3f66f158ca08c7d504b05185b576dd10b2fcdefa9a",
+    "recovered_original_sha256": "5790b53a623e9bbca874795d5a62e2feada3a25cd22ecdcf4235f7eb64b426aa"
+  },
+  "source_modules": {
+    "thyme": {
+      "OAL1": [
+        "UEQ0",
+        "ECS0",
+        "MMH0"
+      ],
+      "NORM": [],
+      "MOVI": [
+        "AMP0",
+        "DBL0",
+        "VEM0"
+      ],
+      "GAME": [
+        "AMP0",
+        "VEM0"
+      ],
+      "HMBU": [
+        "AMP0",
+        "MBC0"
+      ],
+      "OAL2": [
+        "LMT0"
+      ]
+    },
+    "sheng": {
+      "OAL1": [
+        "UEQ1",
+        "ECS0",
+        "SDID"
+      ],
+      "NORM": [
+        "SBC0"
+      ],
+      "MOVI": [
+        "DBL0",
+        "MBC1"
+      ],
+      "GAME": [
+        "MBC1"
+      ],
+      "OAL2": [
+        "LMT0"
+      ]
+    }
+  },
+  "fixture_scope": "Stock sheng headphone CAPI init 0xb048bc10, SET 0xb048cac4 and process 0xb048c580. Thyme headphone engine process 0xb08ad794 and stock event consumer. Q31 little-endian. Identical software enable controls, input, channel map and sample rate across sheng arms. Only the 820-byte donor group, target HEAD length and NUMM count differ. No EQ, mixer, output volume, route or persistent file is written.",
+  "portability": "Existing sheng Forte headphone rows cover 0-3; this replay passes 6 directly to CAPI after the donor HAL has resolved the music scenario. Whole-graph outputs include distinct permanent processing groups and engine implementations. The individual contribution of each node and calibration for any physical headset are outside this comparison.",
+  "middle_nodes": {
+    "sheng-stock": [
+      {
+        "block": 0,
+        "after_process": {
+          "scene": "NORM",
+          "selector": 1,
+          "transition": 0,
+          "nodes": [
+            [
+              "SBC0",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "block": 24,
+        "after_process": {
+          "scene": "NORM",
+          "selector": 20,
+          "transition": 0,
+          "nodes": [
+            [
+              "SBC0",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "block": 48,
+        "after_process": {
+          "scene": "NORM",
+          "selector": 1,
+          "transition": 0,
+          "nodes": [
+            [
+              "SBC0",
+              1
+            ]
+          ]
+        }
+      }
+    ],
+    "sheng-added": [
+      {
+        "block": 0,
+        "after_process": {
+          "scene": "NORM",
+          "selector": 1,
+          "transition": 0,
+          "nodes": [
+            [
+              "SBC0",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "block": 24,
+        "after_process": {
+          "scene": "NORM",
+          "selector": 20,
+          "transition": 1,
+          "nodes": [
+            [
+              "SBC0",
+              1
+            ],
+            [
+              "AMP0",
+              1
+            ],
+            [
+              "MBC0",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "block": 27,
+        "after_process": {
+          "scene": "HMBU",
+          "selector": 20,
+          "transition": 0,
+          "nodes": [
+            [
+              "AMP0",
+              1
+            ],
+            [
+              "MBC0",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "block": 48,
+        "after_process": {
+          "scene": "HMBU",
+          "selector": 1,
+          "transition": 1,
+          "nodes": [
+            [
+              "AMP0",
+              1
+            ],
+            [
+              "MBC0",
+              1
+            ],
+            [
+              "SBC0",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "block": 51,
+        "after_process": {
+          "scene": "NORM",
+          "selector": 1,
+          "transition": 0,
+          "nodes": [
+            [
+              "SBC0",
+              1
+            ]
+          ]
+        }
+      }
+    ],
+    "sheng-steady": [
+      {
+        "block": 0,
+        "after_process": {
+          "scene": "NORM",
+          "selector": 1,
+          "transition": 0,
+          "nodes": [
+            [
+              "SBC0",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "block": 24,
+        "after_process": {
+          "scene": "NORM",
+          "selector": 1,
+          "transition": 0,
+          "nodes": [
+            [
+              "SBC0",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "block": 48,
+        "after_process": {
+          "scene": "NORM",
+          "selector": 1,
+          "transition": 0,
+          "nodes": [
+            [
+              "SBC0",
+              1
+            ]
+          ]
+        }
+      }
+    ],
+    "sheng-added-steady": [
+      {
+        "block": 0,
+        "after_process": {
+          "scene": "NORM",
+          "selector": 1,
+          "transition": 0,
+          "nodes": [
+            [
+              "SBC0",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "block": 24,
+        "after_process": {
+          "scene": "NORM",
+          "selector": 1,
+          "transition": 0,
+          "nodes": [
+            [
+              "SBC0",
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "block": 48,
+        "after_process": {
+          "scene": "NORM",
+          "selector": 1,
+          "transition": 0,
+          "nodes": [
+            [
+              "SBC0",
+              1
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  "comparisons": {
+    "stock_vs_steady": {
+      "on": {
+        "different_frames": 0,
+        "first": null,
+        "last": null,
+        "max_abs_q31": 0,
+        "rms_delta_full_scale": 0.0
+      },
+      "off": {
+        "different_frames": 0,
+        "first": null,
+        "last": null,
+        "max_abs_q31": 0,
+        "rms_delta_full_scale": 0.0
+      },
+      "restored": {
+        "different_frames": 0,
+        "first": null,
+        "last": null,
+        "max_abs_q31": 0,
+        "rms_delta_full_scale": 0.0
+      }
+    },
+    "added_steady_vs_stock_steady": {
+      "on": {
+        "different_frames": 0,
+        "first": null,
+        "last": null,
+        "max_abs_q31": 0,
+        "rms_delta_full_scale": 0.0
+      },
+      "off": {
+        "different_frames": 0,
+        "first": null,
+        "last": null,
+        "max_abs_q31": 0,
+        "rms_delta_full_scale": 0.0
+      },
+      "restored": {
+        "different_frames": 0,
+        "first": null,
+        "last": null,
+        "max_abs_q31": 0,
+        "rms_delta_full_scale": 0.0
+      }
+    },
+    "added_vs_steady": {
+      "on": {
+        "different_frames": 0,
+        "first": null,
+        "last": null,
+        "max_abs_q31": 0,
+        "rms_delta_full_scale": 0.0
+      },
+      "off": {
+        "different_frames": 45864,
+        "first": 3288,
+        "last": 49151,
+        "max_abs_q31": 885792944,
+        "rms_delta_full_scale": 0.100918276
+      },
+      "restored": {
+        "different_frames": 7287,
+        "first": 0,
+        "last": 7286,
+        "max_abs_q31": 769304280,
+        "rms_delta_full_scale": 0.048482568
+      }
+    },
+    "thyme_vs_steady": {
+      "on": {
+        "different_frames": 0,
+        "first": null,
+        "last": null,
+        "max_abs_q31": 0,
+        "rms_delta_full_scale": 0.0
+      },
+      "off": {
+        "different_frames": 49150,
+        "first": 0,
+        "last": 49151,
+        "max_abs_q31": 204233336,
+        "rms_delta_full_scale": 0.037407042
+      },
+      "restored": {
+        "different_frames": 1199,
+        "first": 0,
+        "last": 1199,
+        "max_abs_q31": 87459124,
+        "rms_delta_full_scale": 0.002097394
+      }
+    },
+    "added_vs_thyme": {
+      "on": {
+        "different_frames": 49145,
+        "first": 1,
+        "last": 49151,
+        "max_abs_q31": 684969064,
+        "rms_delta_full_scale": 0.082432478
+      },
+      "off": {
+        "different_frames": 49150,
+        "first": 0,
+        "last": 49151,
+        "max_abs_q31": 721700520,
+        "rms_delta_full_scale": 0.059972583
+      },
+      "restored": {
+        "different_frames": 49146,
+        "first": 0,
+        "last": 49151,
+        "max_abs_q31": 620666104,
+        "rms_delta_full_scale": 0.077849626
+      }
+    }
+  },
+  "recordings": {
+    "input": {
+      "file": "input.wav",
+      "wav_sha256": "8ba3e79535b5afdc1b4a14758eec0a029641d2795a358946097f8e1ea72e57f5",
+      "pcm_sha256": "cc1df94201eb2d2cab884368746bdeb07d65277cc74b230ddb40747c858c72b7"
+    },
+    "sheng-stock": {
+      "file": "sheng-stock.wav",
+      "wav_sha256": "25ff8b29682dc0a3f396b0b8fd92caa8173d6ea8abf359e8c5cd71c38862c061",
+      "pcm_sha256": "dc406f098681b99c08b805cf9250c718cc18ed047008996f95f759a4489864de"
+    },
+    "sheng-added": {
+      "file": "sheng-added.wav",
+      "wav_sha256": "46b55e7619718c661ee2eb35db0b61ef3fc6af448056bd45cf7a1283b9cdd997",
+      "pcm_sha256": "1ddb97b43dc0e4111b0815e51aaa65f38ddfd208cc29d2a8787db218da59a270"
+    },
+    "sheng-steady": {
+      "file": "sheng-stock.wav",
+      "wav_sha256": "25ff8b29682dc0a3f396b0b8fd92caa8173d6ea8abf359e8c5cd71c38862c061",
+      "pcm_sha256": "dc406f098681b99c08b805cf9250c718cc18ed047008996f95f759a4489864de"
+    },
+    "sheng-added-steady": {
+      "file": "sheng-stock.wav",
+      "wav_sha256": "25ff8b29682dc0a3f396b0b8fd92caa8173d6ea8abf359e8c5cd71c38862c061",
+      "pcm_sha256": "dc406f098681b99c08b805cf9250c718cc18ed047008996f95f759a4489864de"
+    },
+    "thyme-stock": {
+      "file": "thyme-stock.wav",
+      "wav_sha256": "d6a9bd43ad2e2b2384030af7d1395c3e816543b5397270ce837d152b3eec9e05",
+      "pcm_sha256": "07ed424172018f3cff27cac49004c9c8bedab7fe1f062d31f15e8e496cf582b4"
+    },
+    "thyme-steady": {
+      "file": "thyme-steady.wav",
+      "wav_sha256": "9aaf9593b41b2d047688e6bbf4de3f437a072d7c482882721c6cf7b757ce2e5d",
+      "pcm_sha256": "bacb0808b2aa22e5caf34a0fe58f76a2560b3f44cee85569067f3dd521137755"
+    }
+  }
+}
