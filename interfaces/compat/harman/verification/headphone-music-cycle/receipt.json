@@ -1,0 +1,258 @@
+{
+  "inputs": "thyme V12.0.3.0.RGACNDM / sheng OS3.0.303.0.WNXCNXM",
+  "fixture": "com.miui.player, one active primary music usecase, USB headset, ACDB 10, 48 kHz stereo",
+  "scope": "Separate stock ARM effect, AArch64 HAL and Hexagon DSP replays. HAL starts with one decoded live request per step and resolved ACDB id. No Android transport, persistence, hardware or audible output measured.",
+  "stock_control_evidence": {
+    "app": "HeadsetSettings at DEX file offsets 0x190c34 and 0x190c4c-0x190c54: OFF setScenario(6), ON setScenario(getScenario()). Framework key 15, MUSIC=1 and AUTO=4.",
+    "effect": "libmisoundfx.so 0x7f68-0x7f72 backs up the active scene on OFF; 0x7a04-0x7a18 reads it back. The ARM fixture asserts the getter before using it for ON.",
+    "hal": "0x75fe4-0x7601c enables AUTO and enumerates active usecases on first entry; 0x76034 clears AUTO on OFF. get_scenario selects the music client, set_scenario takes the USB headset branch at 0x81c40-0x81ca0 and the intermediate PID is normalized at 0x7605c-0x76068.",
+    "old_direct_6_to_4": "The previous headphone-audit.json sends 4 directly to the DSP; thyme headphone has no SYSS group. This control omits the HAL selection of 1.",
+    "sheng": "Stock ODM headphone groups below; previous Forte audit covers eight headphone graphs, MID 0x1000a102, selectors 0-3. The present cycle executes thyme only."
+  },
+  "modules": {
+    "thyme": {
+      "OAL1": [
+        "UEQ0",
+        "ECS0",
+        "MMH0"
+      ],
+      "NORM": [],
+      "MOVI": [
+        "AMP0",
+        "DBL0",
+        "VEM0"
+      ],
+      "GAME": [
+        "AMP0",
+        "VEM0"
+      ],
+      "HMBU": [
+        "AMP0",
+        "MBC0"
+      ],
+      "OAL2": [
+        "LMT0"
+      ]
+    },
+    "sheng": {
+      "OAL1": [
+        "UEQ1",
+        "ECS0",
+        "SDID"
+      ],
+      "NORM": [
+        "SBC0"
+      ],
+      "MOVI": [
+        "DBL0",
+        "MBC1"
+      ],
+      "GAME": [
+        "MBC1"
+      ],
+      "OAL2": [
+        "LMT0"
+      ]
+    }
+  },
+  "effect_and_hal": [
+    {
+      "saved": 1,
+      "off": 6,
+      "restored": 1,
+      "requests": [
+        {
+          "scene": 6,
+          "immediate": 2,
+          "persistent": 10
+        },
+        {
+          "scene": 1,
+          "immediate": 2,
+          "persistent": 10
+        }
+      ],
+      "hal_trace": [
+        "cal 0 1000a101 1000a109 1",
+        "state 0 1 0",
+        "cal 1 1000a101 1000a109 6",
+        "state 1 6 0",
+        "cal 2 1000a101 1000a109 1",
+        "state 2 1 0"
+      ],
+      "dsp_scenes": [
+        1,
+        6,
+        1
+      ]
+    },
+    {
+      "saved": 4,
+      "off": 6,
+      "restored": 4,
+      "requests": [
+        {
+          "scene": 6,
+          "immediate": 2,
+          "persistent": 10
+        },
+        {
+          "scene": 4,
+          "immediate": 2,
+          "persistent": 0
+        }
+      ],
+      "hal_trace": [
+        "route 0 4000000 1000a101 1000a113 1",
+        "cal 0 1000a101 1000a109 1",
+        "state 0 4 1",
+        "cal 1 1000a101 1000a109 6",
+        "state 1 6 0",
+        "route 2 4000000 1000a101 1000a113 1",
+        "cal 2 1000a101 1000a109 1",
+        "state 2 4 1"
+      ],
+      "dsp_scenes": [
+        1,
+        6,
+        1
+      ]
+    }
+  ],
+  "shared_dsp_replay": {
+    "protocol": "Before each 2048-frame Q31 stereo probe, process 12 blocks of 2048 silent frames. The final observation adds no scene write. The steady control sets 1 once and continues with the same input schedule.",
+    "stages": {
+      "initial": {
+        "request": null,
+        "slots": [
+          {
+            "tag": "OAL1",
+            "nodes": 3
+          },
+          {
+            "tag": "NORM",
+            "nodes": 0
+          },
+          {
+            "tag": "OAL2",
+            "nodes": 1
+          }
+        ],
+        "sha256": "f44168c8dbeae2b109602c6659078b2048a89c0a17caf4dc834f0a19dba929f7"
+      },
+      "on": {
+        "request": 1,
+        "slots": [
+          {
+            "tag": "OAL1",
+            "nodes": 3
+          },
+          {
+            "tag": "NORM",
+            "nodes": 0
+          },
+          {
+            "tag": "OAL2",
+            "nodes": 1
+          }
+        ],
+        "sha256": "5402b674c76526b58f0ba930c305021a39b3b99798ffcf12ca16e6ce82aeb06d"
+      },
+      "off": {
+        "request": 6,
+        "slots": [
+          {
+            "tag": "OAL1",
+            "nodes": 3
+          },
+          {
+            "tag": "HMBU",
+            "nodes": 2
+          },
+          {
+            "tag": "OAL2",
+            "nodes": 1
+          }
+        ],
+        "sha256": "74c73e4dc4a55e7043c4fd6c5dd5d57a803d2276fa9d1c75c82f9b23417e9d9c"
+      },
+      "restored": {
+        "request": 1,
+        "slots": [
+          {
+            "tag": "OAL1",
+            "nodes": 3
+          },
+          {
+            "tag": "NORM",
+            "nodes": 0
+          },
+          {
+            "tag": "OAL2",
+            "nodes": 1
+          }
+        ],
+        "sha256": "18171a83936ffcfc52d6d00b50364a384b07c8a216006b694239b4208c92d771"
+      },
+      "next_block": {
+        "request": null,
+        "slots": [
+          {
+            "tag": "OAL1",
+            "nodes": 3
+          },
+          {
+            "tag": "NORM",
+            "nodes": 0
+          },
+          {
+            "tag": "OAL2",
+            "nodes": 1
+          }
+        ],
+        "sha256": "5402b674c76526b58f0ba930c305021a39b3b99798ffcf12ca16e6ce82aeb06d"
+      }
+    },
+    "steady_music_sha256": {
+      "initial": "f44168c8dbeae2b109602c6659078b2048a89c0a17caf4dc834f0a19dba929f7",
+      "on": "5402b674c76526b58f0ba930c305021a39b3b99798ffcf12ca16e6ce82aeb06d",
+      "off": "5402b674c76526b58f0ba930c305021a39b3b99798ffcf12ca16e6ce82aeb06d",
+      "restored": "5402b674c76526b58f0ba930c305021a39b3b99798ffcf12ca16e6ce82aeb06d",
+      "next_block": "5402b674c76526b58f0ba930c305021a39b3b99798ffcf12ca16e6ce82aeb06d"
+    },
+    "vs_pre_toggle": {
+      "off": {
+        "different_stereo_frames": 1670,
+        "peak_absolute_s32_delta": 132681352,
+        "first_changed_frame": 240
+      },
+      "restored": {
+        "different_stereo_frames": 2,
+        "peak_absolute_s32_delta": 3232,
+        "first_changed_frame": 240
+      },
+      "next_block": {
+        "different_stereo_frames": 0,
+        "peak_absolute_s32_delta": 0,
+        "first_changed_frame": null
+      }
+    },
+    "vs_time_matched_steady_music": {
+      "off": {
+        "different_stereo_frames": 1670,
+        "peak_absolute_s32_delta": 132681352,
+        "first_changed_frame": 240
+      },
+      "restored": {
+        "different_stereo_frames": 2,
+        "peak_absolute_s32_delta": 3232,
+        "first_changed_frame": 240
+      },
+      "next_block": {
+        "different_stereo_frames": 0,
+        "peak_absolute_s32_delta": 0,
+        "first_changed_frame": null
+      }
+    }
+  }
+}
