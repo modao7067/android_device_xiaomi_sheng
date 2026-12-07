@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build an single-graph offline selector-6 lookup candidate from stock sheng Forte."""
+"""Build an offline selector-6 lookup candidate for specified stock sheng Forte graphs."""
 import argparse
 import hashlib
 import struct
@@ -15,6 +15,13 @@ def words(*values):
 
 
 def adapt(data, graph_id=GRAPH):
+    return adapt_graphs(data, [graph_id])
+
+
+def adapt_graphs(data, graph_ids):
+    graphs = tuple(graph_ids)
+    if not graphs or len(set(graphs)) != len(graphs):
+        raise ValueError('expected one or more distinct graph IDs')
     if hashlib.sha256(data).hexdigest() != STOCK:
         raise ValueError('expected OS3.0.303.0.WNXCNXM stock Forte_acdb_cal.acdb')
     chunks = {}
@@ -24,6 +31,13 @@ def adapt(data, graph_id=GRAPH):
         chunks[name] = bytearray(data[offset + 8:offset + 8 + size])
         offset += size + 8
 
+    for graph_id in graphs:
+        add_scene(chunks, graph_id)
+    body = b''.join(name + words(len(chunk)) + chunk for name, chunk in chunks.items())
+    return data[:8] + words(len(body)) + body
+
+
+def add_scene(chunks, graph_id):
     lookup = chunks[b'MTKT']
     matches = [(index, table) for index, (graph, tag, table) in enumerate(
         struct.iter_unpack('<3I', lookup[4:])) if (graph, tag) == (graph_id, TAG)]
@@ -51,18 +65,16 @@ def adapt(data, graph_id=GRAPH):
     pool.extend(words(4, 6))
     struct.pack_into('<I', lookup, 4 + 12 * index + 8, len(entries))
     entries.extend(words(1, count + 1) + rows + words(6, defs[0], new_offsets))
-    body = b''.join(name + words(len(chunk)) + chunk for name, chunk in chunks.items())
-    return data[:8] + words(len(body)) + body
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('stock', type=Path)
     parser.add_argument('candidate', type=Path, help='new offline output file')
-    parser.add_argument('--graph', type=lambda value: int(value, 0), default=GRAPH,
-                        help='one verified Forte subgraph (default: speaker)')
+    parser.add_argument('--graph', type=lambda value: int(value, 0), action='append',
+                        help='verified subgraph; repeat for multiple routes (default: speaker)')
     args = parser.parse_args()
-    result = adapt(args.stock.read_bytes(), args.graph)
+    result = adapt_graphs(args.stock.read_bytes(), args.graph or [GRAPH])
     with args.candidate.open('xb') as out:
         out.write(result)
 

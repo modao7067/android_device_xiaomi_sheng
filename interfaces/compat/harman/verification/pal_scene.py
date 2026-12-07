@@ -15,15 +15,15 @@ STREAM = 'PAL_STREAM_DEEP_BUFFER'
 KV_HASH = '4640cf56a2a5fdef04072ccb5e69dbfecde319368c14ad1d8c3493887426dbcc'
 
 
-def pal_vector(xml, device, codec=None):
+def pal_vector(xml, device, codec=None, stream_type=STREAM):
     def node(kind):
         return next(n for n in xml.iter(kind) if device in n.get('id', '').split(','))
 
-    stream, = (n for n in xml.iter('stream') if n.get('type') == STREAM)
+    stream, = (n for n in xml.iter('stream') if n.get('type') == stream_type)
     rx, = (n for n in stream.findall('keys_and_values') if n.attrib == {'Direction': 'RX', 'Instance': '1'})
     dev, = (n for n in node('device').findall('keys_and_values') if n.get('CodecFormat') == codec)
     pp, = (n for n in node('devicepp').findall('keys_and_values') if set(n.attrib) == {'StreamType'}
-           and STREAM in n.get('StreamType').split(','))
+           and stream_type in n.get('StreamType').split(','))
     vector = {}
     for config in (rx, dev, pp):
         for entry in config.findall('graph_kv'):
