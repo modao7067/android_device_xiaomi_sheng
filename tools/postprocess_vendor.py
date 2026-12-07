@@ -94,26 +94,27 @@ def postprocess_vendor(vendor: Path, *, qti_candidate=False):
     if needle + properties not in text:
         assert 'libsheng_gsl_headers' not in text
         text = text.replace(needle, needle+properties)
-    for name, source, replacement in (
-        ('libdlbdsservice', 'proprietary/vendor/lib64/libdlbdsservice.so', ':sheng_dolby_dms_compat'),
-        ('libhwdap', 'proprietary/vendor/lib64/soundfx/libhwdap.so', ':sheng_dolby_effect_compat'),
-        ('libdlbpreg', 'proprietary/vendor/lib64/libdlbpreg.so', ':sheng_dolby_pregain_compat'),
-        ('libdlbvol', 'proprietary/vendor/lib64/soundfx/libdlbvol.so', ':sheng_dolby_volume_compat'),
-        ('c2.dolby.hevc.dec', 'proprietary/vendor/lib64/c2.dolby.hevc.dec.so', ':sheng_dolby_video_decoder_compat'),
-        ('c2.dolby.hevc.sec.dec', 'proprietary/vendor/lib64/c2.dolby.hevc.sec.dec.so', ':sheng_dolby_video_secure_decoder_compat'),
+    for name, source, replacement, runtime in (
+        ('libdlbdsservice', 'proprietary/vendor/lib64/libdlbdsservice.so', ':sheng_dolby_dms_compat', 'libsheng_audio_vndk33'),
+        ('libhwdap', 'proprietary/vendor/lib64/soundfx/libhwdap.so', ':sheng_dolby_effect_compat', 'libsheng_audio_vndk33'),
+        ('libdlbpreg', 'proprietary/vendor/lib64/libdlbpreg.so', ':sheng_dolby_pregain_compat', 'libsheng_audio_vndk33'),
+        ('libdlbvol', 'proprietary/vendor/lib64/soundfx/libdlbvol.so', ':sheng_dolby_volume_compat', 'libsheng_audio_vndk33'),
+        ('c2.dolby.hevc.dec', 'proprietary/vendor/lib64/c2.dolby.hevc.dec.so', ':sheng_dolby_video_decoder_compat', 'libshgdolby_foundation'),
+        ('c2.dolby.hevc.sec.dec', 'proprietary/vendor/lib64/c2.dolby.hevc.sec.dec.so', ':sheng_dolby_video_secure_decoder_compat', 'libshgdolby_foundation'),
     ):
         start = text.index('    name: "'+name+'",')
         end = text.index('\n}\n', start)+3
         section = text[start:end]
-        if '"'+source+'"' in section:
-            section = section.replace('"'+source+'"', '"'+replacement+'"')
-            # Only the arm64 client has the isolated ABI. Leave any stock arm
-            # client and its dependency list unchanged.
-            arch = section.index('android_arm64:')
-            section = section[:arch]+section[arch:].replace('"libstagefright_foundation"', '"libshgdolby_foundation"')
-            text = text[:start]+section+text[end:]
-        else:
-            assert '"'+replacement+'"' in section and '"libshgdolby_foundation"' in section
+        # Fresh extractions use the stock library, older audio extractions use
+        # the video runtime. Only the arm64 stanza has device-owned inputs.
+        arch = section.index('android_arm64:')
+        arm64_end = section.index('\n        },', arch)
+        arm64 = section[arch:arm64_end].replace(f'"{source}"', f'"{replacement}"')
+        assert arm64.count(f'"{replacement}"') == 1, name
+        for previous in ('libstagefright_foundation', 'libshgdolby_foundation'):
+            arm64 = arm64.replace(f'"{previous}"', f'"{runtime}"')
+        assert arm64.count(f'"{runtime}"') == 1, name
+        text = text[:start] + section[:arch] + arm64 + section[arm64_end:] + text[end:]
     # Resize only the reviewed GraphicBuffer allocations in the generated
     # library outputs. The original module identities/dependencies stay intact.
     for name, source, replacement in (

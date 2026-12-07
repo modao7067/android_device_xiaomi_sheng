@@ -160,7 +160,8 @@ PRODUCT_COPY_FILES += \
 # Dolby
 PRODUCT_PACKAGES += \
     ShengDolby \
-    libshgdolby_foundation
+    libshgdolby_foundation \
+    libsheng_audio_vndk33
 
 # Stock sheng MiSound and its private VNDK 33 message ABI.
 PRODUCT_PACKAGES += libsheng_misoundfx

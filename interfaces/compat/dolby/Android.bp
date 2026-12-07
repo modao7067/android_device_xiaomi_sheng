@@ -5,26 +5,126 @@ cc_prebuilt_library_shared {
     compile_multilib: "64",
     vendor: true,
     relative_install_path: "hw",
-    strip: { none: true },
-    shared_libs: ["libutils", "libcutils", "liblog", "libc++", "libc", "libm", "libdl"],
+    strip: {
+        none: true,
+    },
+    shared_libs: [
+        "libutils",
+        "libcutils",
+        "liblog",
+        "libc++",
+        "libc",
+        "libm",
+        "libdl",
+    ],
 }
 
 filegroup {
     name: "sheng_dolby_dms_compat",
-    srcs: ["libdlbdsservice.so"],
+    srcs: [":sheng_audio_v33_libdlbdsservice"],
 }
 
 filegroup {
     name: "sheng_dolby_effect_compat",
-    srcs: ["libhwdap.so"],
+    srcs: [":sheng_audio_v33_libhwdap"],
 }
 
 filegroup {
     name: "sheng_dolby_pregain_compat",
-    srcs: ["libdlbpreg.so"],
+    srcs: [":sheng_audio_v33_libdlbpreg"],
 }
 
 filegroup {
     name: "sheng_dolby_volume_compat",
-    srcs: ["libdlbvol.so"],
+    srcs: [":sheng_audio_v33_libdlbvol"],
+}
+
+cc_prebuilt_library_shared {
+    name: "libsheng_audio_vndk33",
+    srcs: [":sheng_audio_v33_libsheng_audio_vndk33"],
+    compile_multilib: "64",
+    vendor: true,
+    relative_install_path: "hw",
+    strip: {
+        none: true,
+    },
+    shared_libs: [
+        "libutils",
+        "libcutils",
+        "liblog",
+        "libc++",
+        "libc",
+        "libm",
+        "libdl",
+    ],
+}
+
+genrule {
+    name: "sheng_audio_v33_libsheng_audio_vndk33",
+    tools: ["bspatch"],
+    tool_files: ["v33/apply.sh"],
+    srcs: [
+        "libshgdolby_foundation.so",
+        "v33/libsheng_audio_vndk33.so.bsdiff",
+    ],
+    out: ["audio/libsheng_audio_vndk33.so"],
+    cmd: "sh $(location v33/apply.sh) $(location bspatch) $(in) $(out) " +
+        "97a7b4b29feb486a2f2cfd62ea289563129fee2a6be8ab9b6750a3f0ba2ea3c9 " +
+        "523e5d030154e71956d9b310f7bb1efb3e92ed6e8afa8dbe4f94965299550406",
+}
+
+genrule {
+    name: "sheng_audio_v33_libdlbdsservice",
+    tools: ["bspatch"],
+    tool_files: ["v33/apply.sh"],
+    srcs: [
+        "libdlbdsservice.so",
+        "v33/libdlbdsservice.so.bsdiff",
+    ],
+    out: ["audio/libdlbdsservice.so"],
+    cmd: "sh $(location v33/apply.sh) $(location bspatch) $(in) $(out) " +
+        "8ebcb388211456a1650a2b1574fa75b8dbce1bbbd2d54e7a917238d936775441 " +
+        "a7d212abb5549ddf75f1e025b041b79d02e5b50cd1e017f22b78945b56dcd234",
+}
+
+genrule {
+    name: "sheng_audio_v33_libhwdap",
+    tools: ["bspatch"],
+    tool_files: ["v33/apply.sh"],
+    srcs: [
+        "libhwdap.so",
+        "v33/libhwdap.so.bsdiff",
+    ],
+    out: ["audio/libhwdap.so"],
+    cmd: "sh $(location v33/apply.sh) $(location bspatch) $(in) $(out) " +
+        "6574b00b37c369a52323902b2a7cee8d433240cfa026d0930f90e08d8d49fd87 " +
+        "33cc58f133bf8602a0c2f41267857f7d463d05d60d5e2a2db1fb62d552b5d699",
+}
+
+genrule {
+    name: "sheng_audio_v33_libdlbpreg",
+    tools: ["bspatch"],
+    tool_files: ["v33/apply.sh"],
+    srcs: [
+        "libdlbpreg.so",
+        "v33/libdlbpreg.so.bsdiff",
+    ],
+    out: ["audio/libdlbpreg.so"],
+    cmd: "sh $(location v33/apply.sh) $(location bspatch) $(in) $(out) " +
+        "cb8daa179c62583db86cfcab4564691b232c781a9d6de7a9b0f1ae6df5e9d418 " +
+        "6edc3de5dbb5a879aa114bf7eb2441049f1abe3f4580390b78075e46eb37e967",
+}
+
+genrule {
+    name: "sheng_audio_v33_libdlbvol",
+    tools: ["bspatch"],
+    tool_files: ["v33/apply.sh"],
+    srcs: [
+        "libdlbvol.so",
+        "v33/libdlbvol.so.bsdiff",
+    ],
+    out: ["audio/libdlbvol.so"],
+    cmd: "sh $(location v33/apply.sh) $(location bspatch) $(in) $(out) " +
+        "2bf25ae56fc5d92948d28b5ae5105adc6bae1f142ddaac4927ca4da3f8c80a15 " +
+        "15e27d8653563551556765532cfd074139ef256476c5acaa594bb93c0896679d",
 }
