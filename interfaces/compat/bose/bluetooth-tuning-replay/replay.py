@@ -26,6 +26,15 @@ PINS = {
 }
 
 
+# OS3.0.303.0.WNXCNXM sheng vendor libraries, with the 64-bit foundation
+# from the matching system_ext com.android.vndk.v33.apex, not system/lib64.
+STOCK_DOLBY = {
+    'libdlbdsservice.so': 'ed5c4bd93b0fd3e97f8076c6d07ae2e7ca4ea15156b06d5d3e9788a6ebd57324',
+    'libhwdap.so': '2c8d8451a76fdcb53845b5368a7d46f5d699530d44aa499edfe64ceb76f11fe7',
+}
+STOCK_FOUNDATION = '8678b917705d7947e4eb581260771ba5fb5c311c7777af677e247b85ba59ed0e'
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -111,6 +120,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('diagnostics', type=Path)
     parser.add_argument('--profile', type=int, choices=(0, 3), required=True)
+    parser.add_argument('--stock-runtime', type=Path, nargs=2, metavar=('DOLBY_DIR', 'VNDK_FOUNDATION'),
+                        help='use the unmodified sheng OS3 DMS and AudioEffect with their factory VNDK runtime')
     args = parser.parse_args()
     archive = args.diagnostics / ARCHIVE
     with tempfile.TemporaryDirectory() as temp:
@@ -126,6 +137,13 @@ def main():
         shutil.copy2(archive / 'pre-launch.e72N0omO.db', guest / DB)
         for name, expected in PINS.items():
             require(hashlib.sha256((guest / name).read_bytes()).hexdigest() == expected, name)
+        if args.stock_runtime:
+            dolby, foundation = args.stock_runtime
+            inputs = [(dolby / name, name, digest) for name, digest in STOCK_DOLBY.items()]
+            inputs.append((foundation, 'libstagefright_foundation.so', STOCK_FOUNDATION))
+            for source, name, expected in inputs:
+                require(hashlib.sha256(source.read_bytes()).hexdigest() == expected, f'wrong OS3 library: {name}')
+                shutil.copyfile(source, guest / 'lib' / name)
         command = ['timeout', '30', 'chroot', guest, '/usr/bin/qemu-aarch64', '-E',
                    'LD_LIBRARY_PATH=/lib', '-E', 'LD_PRELOAD=/lib/loopback.so', '/linker64', '/dms-hal']
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as process:
@@ -141,6 +159,7 @@ def main():
                 process.stdin.close()
             require(process.wait() == 0, 'guest exit')
         require(database_rows(guest / DB) == original_rows, 'database changed after exit')
+        result['runtime'] = 'sheng-os3-vndk33' if args.stock_runtime else 'sheng-product'
         result['database_dump_restored'] = True
         print(json.dumps(result, indent=2))
 
