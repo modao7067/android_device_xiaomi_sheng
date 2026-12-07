@@ -30,6 +30,8 @@ if __name__ == '__main__':
         'ff3d6196888ab06a4677f5686ee54f54711e061c10e226de2492e81e48408ed9',
         # Same setter fix plus explicit live CC provider-owner readiness.
         '712af37a7c5de44ae0b12eb03f1d2c6af6641dd84d912131d7506a1b2bf11482',
+        # sheng pack design-capacity reporting update.
+        'b3a7402497c5a9effdd442b43c0620388eaff93732e012d9943599ead2a55974',
     ), 'Unknown charging source revision; no changes made'
     updated = transform(original.decode()).encode()
     if args.check:
