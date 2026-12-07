@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Handler;
 import android.util.Log;
+import java.util.function.Predicate;
 
 /** Observe negotiation only while media is routed to a candidate A2DP headset. Worker owned. */
 final class HarmanCodec {
@@ -18,9 +19,11 @@ final class HarmanCodec {
   private final Handler worker;
   private final Runnable changed;
   private final BluetoothAdapter adapter;
+  private final Predicate<String> primaryRoute;
   private Session session;
 
-  HarmanCodec(Context context, Handler worker, Runnable changed) {
+  HarmanCodec(Context context, Handler worker, Runnable changed, Predicate<String> primaryRoute) {
+    this.primaryRoute = primaryRoute;
     this.context = context;
     this.worker = worker;
     this.changed = changed;
@@ -90,6 +93,7 @@ final class HarmanCodec {
       switch (config.getCodecType()) {
         case BluetoothCodecConfig.SOURCE_CODEC_TYPE_AAC: return "AAC";
         case BluetoothCodecConfig.SOURCE_CODEC_TYPE_SBC: return "SBC";
+        case 7: return primaryRoute.test(address) ? "LHDCv5" : null;
         default: return null;
       }
     } catch (RuntimeException unavailable) {

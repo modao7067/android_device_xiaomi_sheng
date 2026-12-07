@@ -210,7 +210,8 @@ public final class AtmosApplication extends ContextWrapper {
     thread.start();
     worker = new Handler(thread.getLooper());
     harman = new HarmanMusic(preferences, this::harmanRoute);
-    harmanCodec = new HarmanCodec(this, worker, this::onHarmanCodecChanged);
+    var primaryA2dp = new HarmanA2dpRoute(worker, this::onHarmanCodecChanged);
+    harmanCodec = new HarmanCodec(this, worker, this::onHarmanCodecChanged, primaryA2dp::contains);
     boseOffers = new BoseOfferRefresh(worker::post, this::refreshBoseOffer);
     spatial = new OppoSpatial(this, worker, MEDIA, preferences, boseOffers);
     routedEffect = new RoutedEffect(this::availableImplementation, () -> a2dpHeadphones, () -> cureEndpoint,
@@ -220,6 +221,7 @@ public final class AtmosApplication extends ContextWrapper {
         }, this::speakerLevel, this::watch);
     shengTone = new ShengTone(worker, preferences, this::onToneStateChanged);
     serverDeath = () -> worker.post(this::onAudioServerDeath);
+    getSystemService(AudioManager.class).registerAudioPortUpdateListener(primaryA2dp);
     getSystemService(AudioManager.class).registerAudioPlaybackCallback(
         new AudioManager.AudioPlaybackCallback() {
           @Override public void onPlaybackConfigChanged(java.util.List<AudioPlaybackConfiguration> configs) {

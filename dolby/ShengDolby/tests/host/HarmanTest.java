@@ -55,7 +55,8 @@ public final class HarmanTest {
   private static void negotiation() {
     var context = new Context();
     int[] events = {0};
-    var codec = new HarmanCodec(context, new Handler(), () -> events[0]++);
+    boolean[] primary = {false};
+    var codec = new HarmanCodec(context, new Handler(), () -> events[0]++, address -> primary[0]);
     var adapter = BluetoothAdapter.getDefaultAdapter();
     var proxy = new BluetoothA2dp();
     codec.monitor(true);
@@ -70,6 +71,12 @@ public final class HarmanTest {
       String expected = type == 0 ? "SBC" : type == 1 ? "AAC" : null;
       assert java.util.Objects.equals(codec.musicCodec(ADDRESS), expected);
     }
+    proxy.status = new BluetoothA2dp.Status(new BluetoothCodecConfig(7));
+    assert codec.musicCodec(ADDRESS) == null;
+    primary[0] = true;
+    assert "LHDCv5".equals(codec.musicCodec(ADDRESS));
+    primary[0] = false;
+    assert codec.musicCodec(ADDRESS) == null;
     proxy.status = new BluetoothA2dp.Status(new BluetoothCodecConfig(1));
     assert codec.musicCodec("01:02:03:04:05:07") == null;
     adapter.devices = List.of(new BluetoothDevice(ADDRESS), new BluetoothDevice("01:02:03:04:05:07"));
