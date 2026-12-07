@@ -109,24 +109,36 @@ final class BoseHeadphones {
         if (!awaitProfile(e, id)) throw new IllegalStateException("DMS headphone profile readback mismatch");
     }
 
+    private static final class Baseline {
+        final int port, profile;
+        final String tuning;
+
+        Baseline(String saved) {
+            String[] parts = saved.split(":", -1);
+            if (parts.length != 3) throw new IllegalStateException("Invalid headphone journal");
+            port = Integer.parseInt(parts[0]);
+            profile = Integer.parseInt(parts[1]);
+            tuning = parts[2];
+            if (port < 3 || port > 5 || profile < 0 || profile > 8 || !tuning.matches("[A-Za-z0-9_]+"))
+                throw new IllegalStateException("Invalid headphone baseline");
+        }
+    }
+
     void releaseExcept(AudioEffect e, int keepPort) {
         String saved = prefs.getString(JOURNAL, null);
         if (saved == null) return;
-        String[] parts = saved.split(":", -1);
-        if (parts.length != 3) throw new IllegalStateException("Invalid headphone journal");
-        int port = Integer.parseInt(parts[0]), profile = Integer.parseInt(parts[1]);
-        if (port < 3 || port > 5 || profile < 0 || profile > 8 || !parts[2].matches("[A-Za-z0-9_]+"))
-            throw new IllegalStateException("Invalid headphone baseline");
+        Baseline baseline = new Baseline(saved);
+        int port = baseline.port;
         if (keepPort == port) return;
         // A route change can select a spatial tuning, or another controller can take
         // the global profile. Release only values the Classic session could have set.
         String current = tuning(e, port, 4);
         if (!current.matches("[A-Za-z0-9_]+")) throw new IllegalStateException("Missing current tuning");
         if (current.equals(BASS) || current.equals(VOICE) || current.equals(DEFAULT[port - 3]))
-            selectTuning(e, port, parts[2]);
+            selectTuning(e, port, baseline.tuning);
         int currentProfile = StockDms.getProfile(e);
         if (currentProfile < 0 || currentProfile > 10) throw new IllegalStateException("Unknown active profile");
-        if (currentProfile == 9 || currentProfile == 10) selectProfile(e, profile);
+        if (currentProfile == 9 || currentProfile == 10) selectProfile(e, baseline.profile);
         if (!prefs.edit().remove(JOURNAL).commit()) throw new IllegalStateException("Cannot release headphone journal");
     }
 
@@ -134,16 +146,22 @@ final class BoseHeadphones {
         String name = target(port, program);
         releaseExcept(e, port);
         if (!available(e, port)) throw new IllegalStateException("Missing headphone programs");
-        if (!prefs.contains(JOURNAL)) {
-            int original = StockDms.getProfile(e);
+        String saved = prefs.getString(JOURNAL, null);
+        int current = StockDms.getProfile(e);
+        if (saved == null) {
             String tuning = tuning(e, port, 4);
-            if (original < 0 || original > 8 || !tuning.matches("[A-Za-z0-9_]+"))
+            if (current < 0 || current > 8 || !tuning.matches("[A-Za-z0-9_]+"))
                 throw new IllegalStateException("Cannot restore headphone baseline");
-            if (!prefs.edit().putString(JOURNAL, port + ":" + original + ":" + tuning).commit())
+            saved = port + ":" + current + ":" + tuning;
+            if (!prefs.edit().putString(JOURNAL, saved).commit())
                 throw new IllegalStateException("Cannot save headphone baseline");
         }
-        expectedProfile = program == 0 ? StockDms.getProfile(e) : program + 8;
-        if (program != 0) selectProfile(e, expectedProfile);
+        if (current < 0 || current > 10) throw new IllegalStateException("Unknown active profile");
+        // Default has a port tuning of its own but no dedicated profile. Leave an
+        // ordinary DMS profile alone; release an imported program back to the saved one.
+        if (program == 0) expectedProfile = current <= 8 ? current : new Baseline(saved).profile;
+        else expectedProfile = program + 8;
+        selectProfile(e, expectedProfile);
         selectTuning(e, port, name);
     }
 
