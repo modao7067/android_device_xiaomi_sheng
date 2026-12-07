@@ -17,10 +17,10 @@
 | headphone / dialog_enhancer_amount | 6 | 3 | 4 | sheng 108，端口证据同上 |
 | headphone / dialog_enhancer_enable | 0 | 1 | 1 | sheng 105，端口证据同上 |
 | headphone / headphone_virtualizer_steerer_source_distance | 4 | 24 | 24 | 缺少常规耳机端点读写，空间化监听距离使用另一条路径 |
-| headphone / ieq_amount | 8 | 7 | 9 | donor 107 有 IntelligentEqualizerAmount，缺少 sheng 耳机端口成对证据 |
+| headphone / ieq_amount | 8 | 7 | 9 | sheng 端口 107 → 内部 39，Music 2 有线、蓝牙、USB 共用一个值，已按端口写入、读回并恢复 |
 | headphone / mi_dialog_enhancer_steering_enable | 0 | 1 | 1 | 缺少端口读写，105 只对应对白增强开关 |
 | headphone / virtual_bass_enable | 0 | 1 | 0 | donor 112 有 VirtualBassEnable，缺少 sheng 耳机端口成对证据 |
-| headphone / volmax_boost | 16 | 16 | 24 | 缺少端口读写 |
+| headphone / volmax_boost | 16 | 16 | 24 | sheng 内部 96，Music 2 耳机模型读回 16；普通 profile 端口 API 的 100–116 槽中没有对应项 |
 | headphone / volume_leveler_enable | 0 | 1 | 1 | donor 103 有 DolbyVolumeLevelerEnable，缺少 sheng 耳机端口成对证据 |
 
 ## 端口 tuning 与恢复边界
@@ -34,3 +34,17 @@ sheng `StockDms.java` 提供原厂 profile 选择与查询、若干 profile 参�
 ## 离线复核
 
 从本目录执行 `python3 -B compare_profiles.py /path/to/stock.db`。输入为归档 `bose-headphone/integration.oFt8MT6k/stock.db`，脚本只读打开，正式 SQL 只在内存副本中执行。输出按节目、副本、原厂 profile 和作用域列出全部声音字段差异，每个值对依次为原厂值、目标值。身份和行号不参与声音值比较。端口 tuning 和 IEQ 曲线的逐点校验由上级目录的 `test_program_data.py` 覆盖。
+
+## sheng 原厂 107 与内部 96
+
+在 OS3.0.303.0.WNXCNXM 的 `libdlbdsservice.so` 中，`DatabaseHelper::initParameterNameMap` 使用地址 `0x6d0c0` 的名称指针表。索引 39 是 `ieq_amount`，96 是 `volmax_boost`，97 是 `volume_leveler_amount`。`ParameterAdapter` 构造函数 `0x62068` 生成 17 个策略槽。端口 setter `0x6257c` 和 getter `0x625e8` 均用调用参数号减 100 寻址。槽 107 的描述位于 `0x20540`，四个整数依次为下限 0、上限 16、内部参数 39、个数 1。槽 116 使用内部 97。`DsManager` 的端口 getter 和 setter 在 `0x63f80`、`0x641e8` 检查参数号下限 100。内部 96 不能直接用作这个接口的参数号。
+
+| Music 2 端点 | 端口 | SQLite custom 行 | 原厂模型 IEQ / volmax |
+|---|---|---:|---:|
+| speaker | 0 内置扬声器 | 14 | 9 / 16 |
+| headphone | 3 有线、4 蓝牙、5 USB | 18 | 8 / 16 |
+| other | 1 HDMI、2 Miracast、6 other | 16 | 6 / 32 |
+
+复核命令为 `python3 -B native_fields/verify.py /root/sheng-pixelos/diagnostics`，需要可执行 chroot 的 WSL 用户。脚本先通过三个代表端口读取原厂模型的行号及两个字段，并与原厂数据库逐行核对。随后经 `libhwdap` 的 AudioEffect 入口、DMS HIDL 2.0 和原厂服务，只在 Music 2 上写参数 107。每次写入后，分别读取 Music 2 和 Dynamic 0 的全部七个端口。蓝牙写 7、有线写 9、USB 写回 8，三者同步。扬声器写入只改变端口 0。HDMI 写入同时改变 1、2、6。每组均恢复实读初值。
+
+上述 IEQ 值属于 DMS 运行状态。即时抽查的 SQLite 耳机行仍为 8，跨服务重启持久化未验证。`volmax_boost` 的 16/32 来自原厂 `DsContext::getProfileParameter`，该 getter 的作用域为 profile 与端点。现有证据不能给出通过普通端口 API 把耳机 `volmax_boost` 调到 24 并读回的命令。
