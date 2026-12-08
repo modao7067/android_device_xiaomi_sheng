@@ -5,4 +5,6 @@
          name has no placeholders and does not change the hardware model. -->
     <item target="string/def_device_name_simple" value="Xiaomi Pad 6S Pro 12.4" />
     <item target="string/def_device_name" value="Xiaomi Pad 6S Pro 12.4" />
+    <!-- The stock mounting makes ROTATION_90 the usual landscape grip. -->
+    <item target="integer/def_user_rotation" value="1" />
 </overlay>

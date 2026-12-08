@@ -15,10 +15,14 @@
   ],
   "product_applications": {
     "custom_sheng": [
-      {"module": "ShengPixelAperture", "package": "org.lineageos.aperture", "path": "app/ShengPixelAperture/ShengPixelAperture.apk", "blueprint": "interfaces/input/aperture-pixel/Android.bp"}
+      {"module": "Aperture", "package": "org.lineageos.aperture", "path": "app/Aperture/Aperture.apk"}
+    ],
+    "lineage_sheng": [
+      {"module": "Aperture", "package": "org.lineageos.aperture", "path": "app/Aperture/Aperture.apk"}
     ]
   },
   "uninstalled_applications": [
+    {"module": "ShengPixelAperture", "blueprint": "interfaces/input/aperture-pixel/Android.bp"},
     {"module": "ShengIndicatorSettings", "blueprint": "interfaces/lights/Android.bp"},
     {"module": "ShengFaceLab", "blueprint": "interfaces/biometrics/softwareface/Android.bp"},
     {"module": "ShengFaceUnlockLegacy", "blueprint": "interfaces/biometrics/systemface/Android.bp"},

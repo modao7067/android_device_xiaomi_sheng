@@ -16,7 +16,6 @@
 
 #include "HalProxyCallback.h"
 #include "ShengCctSample.h"
-#include "ShengOrientationSample.h"
 
 #include <cinttypes>
 
@@ -82,16 +81,6 @@ std::vector<V2_1::Event> HalProxyCallbackBase::processEvents(const std::vector<V
                                         (sensor.flags & V1_0::SensorFlagBits::WAKE_UP) != 0,
                                         event.u.scalar)) {
             continue;
-        }
-
-        // Stock sheng orientation codes use a portrait reference; this panel's
-        // natural orientation is landscape. Convert only discrete orientation
-        // events, never physical sensor vectors or persistent calibration.
-        if (event.sensorType == V2_1::SensorType::DEVICE_ORIENTATION &&
-            sensor.type == V2_1::SensorType::DEVICE_ORIENTATION) {
-            event.u.scalar = sheng::MapDeviceOrientation(
-                    true, static_cast<int32_t>(event.sensorType),
-                    static_cast<int32_t>(sensor.type), event.u.scalar);
         }
 
         if (sensor.type == V2_1::SensorType::PICK_UP_GESTURE && event.u.scalar != 1) {

@@ -26,6 +26,8 @@ ro.vendor.camera.interpolation.mialgo.support=true
 ro.camerax.extensions.enabled=true
 
 # Display
+# Stock sheng sensor and camera coordinates use the panel mounted at 270 degrees.
+ro.surface_flinger.primary_display_orientation=ORIENTATION_270
 vendor.display.idle_time=0
 vendor.display.idle_time_inactive=0
 # External DP modesets are non-seamless: do not downshift on UI inactivity.
