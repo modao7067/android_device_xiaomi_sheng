@@ -47,7 +47,12 @@ def main():
         repo=rom/item['project']; patch=package/'patches'/item['patch']
         if all(matches_prepared_file(repo, f) for f in item['files']):
             print('Already applied:',item['patch']); continue
-        if not all((repo/f['path']).is_file() and sha(repo/f['path'])==f['before_sha256'] for f in item['files']):
+        previous = item.get('upgrade_from')
+        if previous and all((repo/f['path']).is_file() and
+                sha(repo/f['path']) == previous['hashes'].get(f['path'], f['after_sha256'])
+                for f in item['files']):
+            patch = package / 'patches' / previous['patch']
+        elif not all((repo/f['path']).is_file() and sha(repo/f['path'])==f['before_sha256'] for f in item['files']):
             raise SystemExit('Source differs from patch baseline: '+item['project']+
                 '; use the matching manifest or rebase this patch explicitly')
         subprocess.run(['git','apply','--check',str(patch)],cwd=repo,check=True)

@@ -19,7 +19,7 @@
       {
         "path": "build/soong/Android.bp",
         "before_sha256": "180aec0e0cc94b580acb2c3486f8088bf5ec48e88f59a9b4148827d0a305df33",
-        "after_sha256": "4321b081fe6c9d1d6883e56646170c64698c876acda2c6708a7fbbcc271bbb42"
+        "after_sha256": "3545e68b45e9582d37a188ee2a6b8d22f1f2201328bf712b2853219341c0b5e8"
       },
       {
         "path": "build/soong/generator/generator.go",
@@ -31,7 +31,13 @@
         "before_sha256": "94759ae3cd882e99f7651f881fa43b5a7b8503e709e279aa852c3e1178db04cc",
         "after_sha256": "36fee40e7f90838a9fa5e7cc9178389f080135691f8277b6766bd4df08298df8"
       }
-    ]
+    ],
+    "upgrade_from": {
+      "patch": "02a-kernel-header-out.patch",
+      "hashes": {
+        "build/soong/Android.bp": "4321b081fe6c9d1d6883e56646170c64698c876acda2c6708a7fbbcc271bbb42"
+      }
+    }
   },
   {
     "project": "frameworks/base",

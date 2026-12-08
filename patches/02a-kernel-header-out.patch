@@ -1,0 +1,26 @@
+--- a/build/soong/Android.bp
++++ b/build/soong/Android.bp
+@@ -23,16 +23,17 @@
+ 
+     // The headers make command
+-    cmd: "set -e; " +
++    // Capture the sandbox output before changing to the Android source root.
++    cmd: "set -e; header_out=$(genDir); " +
+          "(cd $(KERNEL_BUILD_OUT_PREFIX).; " +
+          "if [ -n \"$(TARGET_KERNEL_PLATFORM_TARGET)\" ]; then " +
+          "    pushd $(KERNEL_PATH); " +
+-         "    ./tools/bazel --output_user_root=$(KERNEL_BUILD_OUT_PREFIX)$(genDir)/bazel-out --output_root=$(KERNEL_BUILD_OUT_PREFIX)$(genDir)/bazel-out run --experimental_convenience_symlinks=ignore --cpu=$(KERNEL_ARCH) //$(TARGET_KERNEL_SOURCE):$(TARGET_KERNEL_PLATFORM_TARGET)_uapi_headers_dist -- --destdir=$(KERNEL_BUILD_OUT_PREFIX)$(genDir); " +
++         "    ./tools/bazel --output_user_root=$$$$header_out/bazel-out --output_root=$$$$header_out/bazel-out run --experimental_convenience_symlinks=ignore --cpu=$(KERNEL_ARCH) //$(TARGET_KERNEL_SOURCE):$(TARGET_KERNEL_PLATFORM_TARGET)_uapi_headers_dist -- --destdir=$$$$header_out; " +
+          "    popd; " +
+-         "    gzip -d $(genDir)/kernel-uapi-headers.tar.gz; " +
+-         "    tar -xf $(genDir)/kernel-uapi-headers.tar -C $(genDir); " +
++         "    gzip -d $$$$header_out/kernel-uapi-headers.tar.gz; " +
++         "    tar -xf $$$$header_out/kernel-uapi-headers.tar -C $$$$header_out; " +
+          "else " +
+-         "    $(PATH_OVERRIDE_SOONG) $(KERNEL_MAKE_CMD) $(KERNEL_MAKE_FLAGS) -C $(TARGET_KERNEL_SOURCE) O=$(KERNEL_BUILD_OUT_PREFIX)$(genDir) ARCH=$(KERNEL_ARCH) $(KERNEL_CROSS_COMPILE) headers_install; " +
++         "    $(PATH_OVERRIDE_SOONG) $(KERNEL_MAKE_CMD) $(KERNEL_MAKE_FLAGS) -C $(TARGET_KERNEL_SOURCE) O=$$$$header_out ARCH=$(KERNEL_ARCH) $(KERNEL_CROSS_COMPILE) headers_install; " +
+          "fi; " +
+-         "vendor/lineage/tools/clean_headers.sh $(KERNEL_BUILD_OUT_PREFIX)$(genDir))",
++         "vendor/lineage/tools/clean_headers.sh $$$$header_out)",
+ 
+     // Directories that can be imported by a cc_* module generated_headers property
