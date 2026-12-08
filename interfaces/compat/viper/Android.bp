@@ -34,7 +34,10 @@ cc_library_shared {
         "driver/src/viper/utils/IIR_1st.cpp",
     ],
     local_include_dirs: ["driver/src"],
-    header_libs: ["libhardware_headers"],
+    header_libs: [
+        "libhardware_headers",
+        "liblog_headers",
+    ],
     version_script: "headphones/exports.map",
     cflags: ["-O3", "-ffp-contract=on", "-fvisibility=hidden"],
     cpp_std: "gnu++17",
